@@ -34,7 +34,6 @@ export default function Profile() {
   const [uploading, setUploading] = useState(false);
   const [viewPhotoModalVisible, setViewPhotoModalVisible] = useState(false);
   const [reviews, setReviews] = useState<any[]>([]);
-  const [isFollowing, setIsFollowing] = useState<boolean>(false);
 
   const imageSource = profileImage
     ? { uri: `${BASE_URL}/${profileImage}?t=${Date.now()}` }
@@ -118,24 +117,21 @@ export default function Profile() {
     }
   };
 
-  // Load logged-in user's reviews
-const loadReviews = async () => {
-  try {
-    const res = await fetch(`${BASE_URL}/load_user_reviews.php?username=${username}`);
-    const data = await res.json();
+  const loadReviews = async () => {
+    try {
+      const res = await fetch(`${BASE_URL}/load_user_reviews.php?username=${username}`);
+      const data = await res.json();
 
-    if (data.success && Array.isArray(data.reviews)) {
-      setReviews(data.reviews); // backend already filtered
-    } else {
+      if (data.success && Array.isArray(data.reviews)) {
+        setReviews(data.reviews);
+      } else {
+        setReviews([]);
+      }
+    } catch (e) {
+      console.error('Fetch error:', e);
       setReviews([]);
     }
-  } catch (e) {
-    console.error('Fetch error:', e);
-    setReviews([]);
-  }
-};
-
-
+  };
 
   React.useEffect(() => {
     loadReviews();
@@ -177,28 +173,8 @@ const loadReviews = async () => {
 
           <View style={styles.profileRow}>
             <Text style={styles.postName}>{username}</Text>
-            <TouchableOpacity
-              style={[styles.followButton, isFollowing && styles.followingButton]}
-              onPress={() => setIsFollowing(prev => !prev)}
-            >
-              <Text style={[styles.followText, isFollowing && styles.followingText]}>
-                {isFollowing ? 'Following' : 'Follow'}
-              </Text>
-            </TouchableOpacity>
+            {/* Follow button removed */}
           </View>
-        </View>
-
-        {/* My Reviews Section */}
-        <View style={{ paddingHorizontal: 15, marginTop: 20 }}>
-          <Text style={{ fontSize: 18, fontWeight: '600', marginBottom: 10 }}>
-            My Reviews
-          </Text>
-
-          {reviews.length === 0 && (
-            <Text style={{ fontSize: 14, color: '#777' }}>
-              You have not posted any reviews yet.
-            </Text>
-          )}
         </View>
 
         {/* Reviews List */}
@@ -264,7 +240,7 @@ const loadReviews = async () => {
   );
 }
 
-// Styles
+// Styles remain unchanged
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#fff' },
   scrollContent: { paddingBottom: 50 },
@@ -291,11 +267,6 @@ const styles = StyleSheet.create({
   fullscreenImageWrapper: { width: '100%', height: '100%', justifyContent: 'center', alignItems: 'center', padding: 20 },
   fullscreenImage: { width: '100%', height: '80%' },
   profileRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10, width: '100%' },
-  followButton: { backgroundColor: '#008000', paddingVertical: 5, paddingHorizontal: 12, borderRadius: 8, marginLeft: 10 },
-  followingButton: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#008000' },
-  followText: { color: '#fff', fontWeight: 'bold' },
-  followingText: { color: '#008000', fontWeight: 'bold' },
   uploadOverlay: { position: 'absolute', top: 0, left: 0, width: '100%', height: 180, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', alignItems: 'center' },
   uploadOverlayProfile: { position: 'absolute', top: 0, left: 0, width: 80, height: 80, borderRadius: 40, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', alignItems: 'center' },
 });
-

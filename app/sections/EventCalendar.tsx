@@ -1,14 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useState } from 'react';
-import {
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Calendar } from 'react-native-calendars';
+import { AppEvent, fetchEvents } from '../utils/api';
 
 export default function EventCalendar() {
   const navigation = useNavigation();
@@ -16,12 +12,37 @@ export default function EventCalendar() {
 
   const today = new Date().toISOString().split('T')[0];
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [events, setEvents] = useState<AppEvent[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
 
-  const events: { [key: string]: { name: string; location: string; time: string } } = {
-    '2025-06-22': { name: 'Fun Run', location: 'Town Convention Center', time: '10:00 AM – 3:00 PM' },
-    '2025-07-01': { name: 'Coastal Cleanup', location: 'Co-Working Space', time: '2:00 PM – 5:00 PM' },
-    '2025-06-30': { name: 'Coastal Cleanup: Nasugbu Beach', location: 'Eco Park Pavilion', time: '9:00 AM – 12:00 PM' },
-    '2025-07-05': { name: 'Mamaraka', location: 'Municipal Hall of Nasugbu', time: '3:00 PM – 5:00 PM' },
+  const loadEvents = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      // Optionally you can send a date range (e.g. current month)
+      const res = await fetchEvents();
+      if (!res.success) {
+        setError(res.message || 'Failed to load events');
+        setEvents([]);
+      } else {
+        setEvents(Array.isArray(res.data) ? res.data : []);
+        console.log('🗓️ EventCalendar loaded events count:', Array.isArray(res.data) ? res.data.length : 'non-array');
+      }
+    } catch (e: any) {
+      setError(e.message || 'Unexpected error');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  };
+
+  useEffect(() => { loadEvents(); }, []);
+
+  const onRefresh = () => {
+    setRefreshing(true);
+    loadEvents();
   };
 
   useEffect(() => {
@@ -60,12 +81,23 @@ export default function EventCalendar() {
     };
   }
 
-  Object.keys(events).forEach((eventDate) => {
-    markedDates[eventDate] = {
+  // Map dynamic events to markedDates (only start date per event)
+  events.forEach(ev => {
+    const d = ev.date || (ev.start_at ? ev.start_at.substring(0,10) : undefined);
+    if (!d) return;
+    markedDates[d] = {
       selected: true,
       selectedColor: '#3498db',
     };
   });
+
+  const eventsForSelected = useMemo(() => {
+    if (!selectedDate) return [] as AppEvent[];
+    return events.filter(ev => {
+      const startDate = ev.date || (ev.start_at ? ev.start_at.substring(0,10) : null);
+      return startDate === selectedDate;
+    });
+  }, [selectedDate, events]);
 
   return (
     <View style={styles.container}>
@@ -103,10 +135,41 @@ export default function EventCalendar() {
         }}
       />
 
-      {/* 📌 Event Info */}
-      {selectedDate && events[selectedDate] && (
-        <View style={styles.eventCard}>
-          <Text style={styles.eventText}>{events[selectedDate].name}</Text>
+      {loading && (
+        <View style={styles.loadingBox}>
+          <ActivityIndicator color="#004225" />
+          <Text style={styles.loadingText}>Loading events...</Text>
+        </View>
+      )}
+      {error && !loading && (
+        <TouchableOpacity style={styles.errorBox} onPress={loadEvents}>
+          <Text style={styles.errorText}>{error}</Text>
+          <Text style={styles.retryText}>Tap to retry</Text>
+        </TouchableOpacity>
+      )}
+
+      {/* 📌 Event Info (Dynamic) */}
+      {!loading && !error && selectedDate && eventsForSelected.length > 0 && (
+        <ScrollView
+          style={styles.eventsList}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        >
+          {eventsForSelected.map(ev => (
+            <View key={ev.event_id} style={styles.eventCard}>
+              <Text style={styles.eventTitle}>{ev.title}</Text>
+              {ev.venue ? <Text style={styles.eventMeta}>{ev.venue}</Text> : null}
+              <Text style={styles.eventMeta}>
+                {ev.start_at ? new Date(ev.start_at).toLocaleString() : ''}
+                {ev.end_at ? ' - ' + new Date(ev.end_at).toLocaleString() : ''}
+              </Text>
+              {ev.status ? <Text style={styles.statusBadge}>{ev.status}</Text> : null}
+            </View>
+          ))}
+        </ScrollView>
+      )}
+      {!loading && !error && selectedDate && eventsForSelected.length === 0 && (
+        <View style={styles.eventCard}> 
+          <Text style={styles.eventMeta}>No events for this date.</Text>
         </View>
       )}
     </View>
@@ -168,9 +231,14 @@ const styles = StyleSheet.create({
     shadowRadius: 5,
     elevation: 4,
   },
-  eventText: {
-    fontSize: 16,
-    fontWeight: '500',
-    color: '#333',
-  },
+  eventTitle: { fontSize: 16, fontWeight: '600', color: '#222' },
+  eventMeta: { fontSize: 13, color: '#555', marginTop: 4 },
+  statusBadge: { marginTop: 6, fontSize: 12, color: '#004225', fontWeight: '600' },
+  loadingBox: { marginTop: 20, alignItems: 'center' },
+  loadingText: { marginTop: 8, color: '#004225' },
+  errorBox: { marginTop: 20, marginHorizontal: 20, backgroundColor: '#ffecec', padding: 14, borderRadius: 8 },
+  errorText: { color: '#b00020', fontWeight: '600' },
+  retryText: { marginTop: 4, color: '#b00020', fontSize: 12 },
+  eventsList: { flex: 1, marginTop: 10 },
 });
+

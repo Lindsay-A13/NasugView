@@ -10,14 +10,20 @@ type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'Tabs'>;
 
 interface NotificationItem {
   id: number;
-  user_id: number;
-  business_id: number;
+  user_id?: number;
+  business_id?: number;
+  review_id?: number;
   businessname: string;
-  order_reference: string;
+  order_reference?: string;
   title: string;
   message: string;
   is_read: number;
-  created_at: string;
+  created_at: string | Date;
+}
+
+interface GroupedNotifications {
+  label: string;
+  items: NotificationItem[];
 }
 
 export default function Notifications() {
@@ -25,29 +31,41 @@ export default function Notifications() {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState<number | null>(null);
+  const [role, setRole] = useState<string | null>(null);
 
   useEffect(() => {
-    const fetchUserId = async () => {
+    const fetchUserData = async () => {
       try {
-        const stored = await AsyncStorage.getItem('userId');
-        if (stored) setUserId(Number(stored));
+        const storedUserId = await AsyncStorage.getItem('userId');
+        const storedRole = await AsyncStorage.getItem('role');
+        if (storedUserId) setUserId(Number(storedUserId));
+        if (storedRole) setRole(storedRole);
       } catch (err) {
-        console.error("Failed to load userId:", err);
+        console.error("Failed to load user data:", err);
       }
     };
-    fetchUserId();
+    fetchUserData();
   }, []);
 
   useEffect(() => {
-    if (userId) fetchNotifications();
-  }, [userId]);
+    if (userId && role) fetchNotifications();
+  }, [userId, role]);
 
   const fetchNotifications = async () => {
-    if (!userId) return;
+    if (!userId || !role) return;
     setLoading(true);
 
     try {
-      const response = await fetch(`${BASE_URL}get_notifications.php?user_id=${userId}`);
+      let url = '';
+      if (role === 'business_owner') {
+        const businessId = await AsyncStorage.getItem('businessUserId');
+        if (!businessId) return;
+        url = `${BASE_URL}get_business_notifications.php?business_user_id=${businessId}`;
+      } else {
+        url = `${BASE_URL}get_notifications.php?user_id=${userId}`;
+      }
+
+      const response = await fetch(url);
       const raw = await response.text();
 
       if (!raw || raw.trim() === "" || raw.trim().startsWith("<")) {
@@ -57,11 +75,16 @@ export default function Notifications() {
 
       const json = JSON.parse(raw);
       if (json.success === true) {
-        setNotifications(json.notifications || []);
+        const sorted: NotificationItem[] = (json.notifications || [])
+          .map((n: NotificationItem) => ({ ...n, created_at: new Date(n.created_at) }))
+          .sort((a: NotificationItem, b: NotificationItem) =>
+            new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+          );
+
+        setNotifications(sorted);
       } else {
         Alert.alert("Warning", json.message || "Failed to fetch notifications.");
       }
-
     } catch (err) {
       Alert.alert("Error", "Something went wrong while fetching notifications.");
     } finally {
@@ -72,37 +95,97 @@ export default function Notifications() {
   const handlePress = async (notif: NotificationItem) => {
     if (notif.is_read === 0) {
       try {
-        const res = await fetch(`${BASE_URL}mark_notification_read.php`, {
+        await fetch(`${BASE_URL}mark_notification_read.php`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ notification_id: notif.id }),
         });
-        const json = await res.json();
-        if (json.success) {
-          setNotifications(prev =>
-            prev.map(n => (n.id === notif.id ? { ...n, is_read: 1 } : n))
-          );
-        }
+
+        setNotifications(prev =>
+          prev.map(n => (n.id === notif.id ? { ...n, is_read: 1 } : n))
+        );
       } catch (err) {
         console.error("Error marking notification read:", err);
       }
     }
 
-    if (notif.order_reference) {
-      navigation.navigate('OrderDetails', { reference_code: notif.order_reference });
+    // Navigate based on role
+    if (role === 'business_owner') {
+      if (!notif.business_id) return;
+      navigation.navigate('Review', {
+        id: notif.business_id,
+        name: notif.businessname,
+        image: '',
+        address: '',
+        username: '',
+        category: '',
+      });
+    } else if (notif.review_id) {
+      navigation.navigate('OrderDetails', { reference_code: String(notif.review_id) });
     }
   };
 
-  const getDateLabel = (createdAt: string) => {
-    const notifDate = new Date(createdAt);
-    const now = new Date();
-    const diffTime = now.getTime() - notifDate.getTime();
-    const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+  const getManilaDate = (date: string | Date) => {
+    const d = typeof date === 'string' ? new Date(date + ' UTC') : new Date(date);
+    return new Date(d.getTime() + 8 * 60 * 60 * 1000);
+  };
 
-    if (diffDays === 0 && now.getDate() === notifDate.getDate()) return "Today";
-    if (diffDays <= 1) return "Yesterday";
+  const formatTime12h = (date: Date) => {
+    let hours = date.getHours();
+    const minutes = date.getMinutes();
+    const ampm = hours >= 12 ? 'PM' : 'AM';
+    hours = hours % 12;
+    if (hours === 0) hours = 12;
+    return `${hours}:${minutes.toString().padStart(2, '0')} ${ampm}`;
+  };
+
+  const getDateLabel = (createdAt: Date | string) => {
+    const notifDate = getManilaDate(createdAt);
+    const now = getManilaDate(new Date());
+
+    const isSameDay =
+      notifDate.getFullYear() === now.getFullYear() &&
+      notifDate.getMonth() === now.getMonth() &&
+      notifDate.getDate() === now.getDate();
+
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+    const isYesterday =
+      notifDate.getFullYear() === yesterday.getFullYear() &&
+      notifDate.getMonth() === yesterday.getMonth() &&
+      notifDate.getDate() === yesterday.getDate();
+
+    if (isSameDay) return "Today";
+    if (isYesterday) return "Yesterday";
+
     return notifDate.toLocaleDateString();
   };
+
+  const groupedNotifications: GroupedNotifications[] = [];
+  const groups: { [key: string]: NotificationItem[] } = {};
+  notifications.forEach(notif => {
+    const label = getDateLabel(notif.created_at);
+    if (!groups[label]) groups[label] = [];
+    groups[label].push(notif);
+  });
+
+  Object.keys(groups).forEach(label => {
+    groups[label].sort((a: NotificationItem, b: NotificationItem) =>
+      getManilaDate(b.created_at).getTime() - getManilaDate(a.created_at).getTime()
+    );
+    groupedNotifications.push({ label, items: groups[label] });
+  });
+
+  const orderLabels = ["Today", "Yesterday"];
+  groupedNotifications.sort((a: GroupedNotifications, b: GroupedNotifications) => {
+    const aIndex = orderLabels.indexOf(a.label);
+    const bIndex = orderLabels.indexOf(b.label);
+    if (aIndex === -1 && bIndex === -1)
+      return getManilaDate(b.items[0].created_at).getTime() - getManilaDate(a.items[0].created_at).getTime();
+    if (aIndex === -1) return 1;
+    if (bIndex === -1) return -1;
+    return aIndex - bIndex;
+  });
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={{ flexGrow: 1 }}>
@@ -113,20 +196,28 @@ export default function Notifications() {
           <Text style={styles.emptyText}>No notifications yet.</Text>
         </View>
       ) : (
-        notifications.map((item) => (
-          <TouchableOpacity
-            key={item.id}
-            style={[styles.card, item.is_read === 0 && styles.unread]}
-            onPress={() => handlePress(item)}
-          >
-            <Text style={styles.title}>{item.title}</Text>
-            <Text style={styles.message}>{item.message}</Text>
-            <Text style={styles.subText}>From: {item.businessname}</Text>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
-              <Text style={styles.time}>{new Date(item.created_at).toLocaleTimeString()}</Text>
-              <Text style={styles.dateLabel}>{getDateLabel(item.created_at)}</Text>
-            </View>
-          </TouchableOpacity>
+        groupedNotifications.map(group => (
+          <View key={group.label}>
+            <Text style={styles.groupLabel}>{group.label.toUpperCase()}</Text>
+            {group.items.map(item => {
+              const notifDate = getManilaDate(item.created_at);
+              return (
+                <TouchableOpacity
+                  key={item.id}
+                  style={[styles.card, item.is_read === 0 && styles.unread]}
+                  onPress={() => handlePress(item)}
+                >
+                  <Text style={styles.title}>{item.title}</Text>
+                  <Text style={styles.message}>{item.message}</Text>
+                  <Text style={styles.subText}>From: {item.businessname || "N/A"}</Text>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
+                    <Text style={styles.time}>{formatTime12h(notifDate)}</Text>
+                    <Text style={styles.dateLabel}>{notifDate.toLocaleDateString()}</Text>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         ))
       )}
     </ScrollView>
@@ -135,6 +226,7 @@ export default function Notifications() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, padding: 15, backgroundColor: '#fff' },
+  groupLabel: { fontSize: 16, fontWeight: 'bold', marginTop: 10, marginBottom: 6, color: '#2e7d32' },
   card: { backgroundColor: '#f9f9f9', padding: 12, borderRadius: 8, marginBottom: 12 },
   unread: { backgroundColor: '#eaf8f0', borderColor: '#4CAF50', borderWidth: 1 },
   title: { fontWeight: 'bold', fontSize: 15 },
