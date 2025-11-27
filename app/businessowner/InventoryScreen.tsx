@@ -1,0 +1,528 @@
+import { Ionicons } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { Picker } from "@react-native-picker/picker";
+import * as ImagePicker from "expo-image-picker";
+import React, { useEffect, useState } from "react";
+import {
+  Alert,
+  FlatList,
+  Image,
+  KeyboardAvoidingView,
+  Platform,
+  SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { BASE_URL } from "../utils/api";
+
+
+interface Product {
+  product_id: number;
+  name: string;
+  price: number;
+  category: string;
+  quantity: number;
+}
+
+export default function InventoryScreen() {
+  const [products, setProducts] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [tab, setTab] = useState<"add" | "list" | "categories">("add");
+
+  // Add Product fields
+  const [newName, setNewName] = useState("");
+  const [newPrice, setNewPrice] = useState("");
+  const [newCategory, setNewCategory] = useState("");
+  const [customCategory, setCustomCategory] = useState("");
+  const [categories, setCategories] = useState<string[]>([]);
+  const [image, setImage] = useState<string | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+
+  const [businessId, setBusinessId] = useState<string | null>(null);
+
+  useEffect(() => {
+    // Load logged-in business ID
+    const loadBusinessId = async () => {
+      const id = await AsyncStorage.getItem("businessUserId");
+      if (!id) {
+        Alert.alert("Error", "No business logged in");
+        return;
+      }
+      setBusinessId(id);
+      fetchProducts(id);
+    };
+    loadBusinessId();
+  }, []);
+
+  const fetchProducts = async (id: string) => {
+    setLoading(true);
+    try {
+      const res = await fetch(`${BASE_URL}get_products.php?business_id=${id}`);
+      const data = await res.json();
+
+      if (Array.isArray(data)) {
+        const clean: Product[] = data.map((p: any) => ({
+          product_id: Number(p.product_id),
+          name: p.name,
+          price: Number(p.price) || 0,
+          category: p.category || "Uncategorized",
+          quantity: Number(p.quantity) || 0,
+        }));
+
+        setProducts(clean);
+
+        const uniqueCats = [
+          ...new Set(clean.map((p) => p.category).filter((c) => c && c !== "")),
+        ];
+        setCategories(uniqueCats);
+      }
+    } catch {
+      Alert.alert("Error", "Failed to load products.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /** 🧩 Pick Image **/
+  const pickImage = async () => {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert("Permission required", "Allow access to your photos.");
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      quality: 0.8,
+    });
+
+    if (!result.canceled && result.assets && result.assets.length > 0) {
+      setImage(result.assets[0].uri);
+    }
+  };
+
+  /** 🧩 Add New Product **/
+  const addProduct = async () => {
+    if (!businessId) {
+      Alert.alert("Error", "No business logged in");
+      return;
+    }
+
+    const finalCategory =
+      newCategory === "other" ? customCategory.trim() : newCategory.trim();
+
+    if (!newName.trim() || !newPrice || !finalCategory) {
+      Alert.alert("Missing fields", "Please fill in name, price, and category.");
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append("business_id", businessId); // ✅ Use logged-in businessId
+    formData.append("name", newName.trim());
+    formData.append("price", newPrice);
+    formData.append("category", finalCategory);
+
+    if (image) {
+      const filename = image.split("/").pop() || "photo.jpg";
+      const match = /\.(\w+)$/.exec(filename);
+      const type = match ? `image/${match[1]}` : `image/jpeg`;
+      formData.append("media[]", { uri: image, name: filename, type } as any);
+    }
+
+    try {
+      const res = await fetch(`${BASE_URL}add_product.php`, {
+        method: "POST",
+        body: formData,
+        headers: { "Content-Type": "multipart/form-data" },
+      });
+
+      const data = await res.json();
+      if (data.success) {
+        Alert.alert("Success", "Product added successfully!");
+        setNewName("");
+        setNewPrice("");
+        setNewCategory("");
+        setCustomCategory("");
+        setImage(null);
+        fetchProducts(businessId);
+      } else {
+        Alert.alert("Error", data.message || "Failed to add product.");
+      }
+    } catch (err) {
+      Alert.alert("Error", "Cannot connect to server.");
+    }
+  };
+
+  /** 🧮 Update Stock **/
+  const adjustStock = async (
+    product_id: number,
+    action: "add" | "remove",
+    amount: number
+  ) => {
+    try {
+      const res = await fetch(`${BASE_URL}update_stock.php`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ product_id, action, amount }),
+      });
+
+      const data = await res.json();
+      if (data.success) {
+        setProducts((prev) =>
+          prev.map((p) =>
+            p.product_id === product_id
+              ? {
+                  ...p,
+                  quantity:
+                    action === "add"
+                      ? p.quantity + amount
+                      : Math.max(p.quantity - amount, 0),
+                }
+              : p
+          )
+        );
+      } else {
+        Alert.alert("Error", data.message || "Failed to update stock.");
+      }
+    } catch {
+      Alert.alert("Error", "Connection problem.");
+    }
+  };
+
+  /** 🧾 Render Product **/
+  const renderProduct = ({ item }: { item: Product }) => (
+    <View style={styles.productCard}>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.name}>{item.name}</Text>
+        <Text style={styles.meta}>
+          ₱{item.price.toFixed(2)} • {item.category}
+        </Text>
+        <Text style={styles.stock}>Stock: {item.quantity}</Text>
+      </View>
+
+      <View style={styles.stockControls}>
+        <TouchableOpacity
+          style={[styles.stockBtn, { backgroundColor: "#43A047" }]}
+          onPress={() => adjustStock(item.product_id, "add", 1)}
+        >
+          <Text style={styles.stockBtnText}>+1</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.stockBtn, { backgroundColor: "#E53935" }]}
+          onPress={() => {
+            if (item.quantity <= 0) {
+              Alert.alert("Notice", "No stock to remove.");
+              return;
+            }
+            adjustStock(item.product_id, "remove", 1);
+          }}
+        >
+          <Text style={styles.stockBtnText}>-1</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+
+  /** 🧭 Category Overview **/
+  const renderCategoryGrid = () => {
+    if (selectedCategory) {
+      const filtered = products.filter(
+        (p) => p.category === selectedCategory
+      );
+      return (
+        <View style={{ flex: 1 }}>
+          <View style={styles.categoryHeader}>
+            <TouchableOpacity onPress={() => setSelectedCategory(null)}>
+              <Ionicons name="arrow-back" size={22} color="#2E7D32" />
+            </TouchableOpacity>
+            <Text style={styles.categoryTitle}>{selectedCategory}</Text>
+          </View>
+          <FlatList
+            data={filtered}
+            keyExtractor={(i) => String(i.product_id)}
+            renderItem={renderProduct}
+            ListEmptyComponent={
+              <Text style={{ textAlign: "center", marginTop: 20 }}>
+                No products found in this category.
+              </Text>
+            }
+          />
+        </View>
+      );
+    }
+
+    // Grid of categories
+    return (
+      <View style={styles.gridContainer}>
+        {categories.map((cat) => {
+          const count = products.filter((p) => p.category === cat).length;
+          return (
+            <TouchableOpacity
+              key={cat}
+              style={styles.categoryCard}
+              onPress={() => setSelectedCategory(cat)}
+            >
+              <Ionicons name="pricetag-outline" size={28} color="#2E7D32" />
+              <Text style={styles.catName}>{cat}</Text>
+              <Text style={styles.catCount}>{count} items</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    );
+  };
+
+  return (
+    <SafeAreaView style={styles.container}>
+      {/* Tabs */}
+      <View style={styles.tabBar}>
+        <TouchableOpacity
+          onPress={() => setTab("add")}
+          style={[styles.tab, tab === "add" && styles.activeTab]}
+        >
+          <Ionicons
+            name="add-circle-outline"
+            size={20}
+            color={tab === "add" ? "#2E7D32" : "#666"}
+          />
+          <Text style={tab === "add" ? styles.activeText : styles.tabText}>
+            Add
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          onPress={() => setTab("list")}
+          style={[styles.tab, tab === "list" && styles.activeTab]}
+        >
+          <Ionicons
+            name="list-outline"
+            size={20}
+            color={tab === "list" ? "#2E7D32" : "#666"}
+          />
+          <Text style={tab === "list" ? styles.activeText : styles.tabText}>
+            List
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          onPress={() => setTab("categories")}
+          style={[styles.tab, tab === "categories" && styles.activeTab]}
+        >
+          <Ionicons
+            name="grid-outline"
+            size={20}
+            color={tab === "categories" ? "#2E7D32" : "#666"}
+          />
+          <Text
+            style={tab === "categories" ? styles.activeText : styles.tabText}
+          >
+            Categories
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Content */}
+      {tab === "list" && (
+        <FlatList
+          data={products}
+          keyExtractor={(i) => String(i.product_id)}
+          renderItem={renderProduct}
+          refreshing={loading}
+          onRefresh={() => fetchProducts(businessId!)}
+          contentContainerStyle={{ padding: 12 }}
+        />
+      )}
+
+      {tab === "categories" && (
+        <ScrollView contentContainerStyle={{ padding: 16 }}>
+          {renderCategoryGrid()}
+        </ScrollView>
+      )}
+
+      {tab === "add" && (
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          style={{ flex: 1 }}
+        >
+          <ScrollView contentContainerStyle={styles.form}>
+            <Text style={styles.formTitle}>Add New Product</Text>
+
+            <TextInput
+              placeholder="Product Name"
+              style={styles.input}
+              value={newName}
+              onChangeText={setNewName}
+            />
+            <TextInput
+              placeholder="Price"
+              keyboardType="decimal-pad"
+              style={styles.input}
+              value={newPrice}
+              onChangeText={(t) => setNewPrice(t.replace(/[^0-9.]/g, ""))}
+            />
+
+            <View style={styles.pickerContainer}>
+              <Picker
+                selectedValue={newCategory}
+                onValueChange={(value) => setNewCategory(value)}
+              >
+                <Picker.Item label="Select Category" value="" />
+                {categories.map((cat) => (
+                  <Picker.Item key={cat} label={cat} value={cat} />
+                ))}
+                <Picker.Item label="Other (Type New)" value="other" />
+              </Picker>
+            </View>
+
+            {newCategory === "other" && (
+              <TextInput
+                placeholder="Enter new category"
+                style={styles.input}
+                value={customCategory}
+                onChangeText={setCustomCategory}
+              />
+            )}
+
+            <TouchableOpacity style={styles.imagePicker} onPress={pickImage}>
+              <Ionicons name="image-outline" size={20} color="#2E7D32" />
+              <Text style={{ color: "#2E7D32", marginLeft: 6 }}>
+                Select Image
+              </Text>
+            </TouchableOpacity>
+
+            {image && (
+              <Image
+                source={{ uri: image }}
+                style={{
+                  width: 120,
+                  height: 120,
+                  marginTop: 10,
+                  borderRadius: 10,
+                  alignSelf: "center",
+                }}
+              />
+            )}
+
+            <TouchableOpacity style={styles.addBtn} onPress={addProduct}>
+              <Ionicons name="checkmark-circle-outline" size={20} color="#fff" />
+              <Text style={styles.addBtnText}>Add Product</Text>
+            </TouchableOpacity>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      )}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: "#f9f9f9" },
+  tabBar: {
+    flexDirection: "row",
+    backgroundColor: "#fff",
+    borderBottomWidth: 1,
+    borderBottomColor: "#ddd",
+    justifyContent: "space-around",
+  },
+  tab: { flex: 1, paddingVertical: 10, alignItems: "center" },
+  tabText: { color: "#666", fontWeight: "600", marginTop: 3 },
+  activeTab: { borderBottomWidth: 3, borderBottomColor: "#2E7D32" },
+  activeText: { color: "#2E7D32", fontWeight: "700", marginTop: 3 },
+  productCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: 12,
+    backgroundColor: "#fff",
+    marginBottom: 8,
+    borderRadius: 8,
+  },
+  name: { fontWeight: "700", fontSize: 16 },
+  meta: { color: "#666", marginTop: 4 },
+  stock: { color: "#333", fontSize: 14, marginTop: 4 },
+  stockControls: { flexDirection: "row", alignItems: "center" },
+  stockBtn: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 6,
+    marginLeft: 6,
+  },
+  stockBtnText: { color: "#fff", fontWeight: "600" },
+  form: { padding: 16 },
+  formTitle: {
+    fontWeight: "700",
+    fontSize: 18,
+    marginBottom: 12,
+    color: "#2E7D32",
+    textAlign: "center",
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: "#ddd",
+    borderRadius: 8,
+    padding: 10,
+    marginBottom: 10,
+    backgroundColor: "#fff",
+  },
+  pickerContainer: {
+    borderWidth: 1,
+    borderColor: "#ddd",
+    borderRadius: 8,
+    marginBottom: 8,
+    backgroundColor: "#fff",
+  },
+  imagePicker: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "#2E7D32",
+    justifyContent: "center",
+    backgroundColor: "#E8F5E9",
+    marginTop: 8,
+  },
+  addBtn: {
+    backgroundColor: "#2E7D32",
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 12,
+    borderRadius: 8,
+    marginTop: 12,
+    gap: 6,
+  },
+  addBtnText: { color: "#fff", fontWeight: "600" },
+  gridContainer: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+  },
+  categoryCard: {
+    width: "47%",
+    backgroundColor: "#fff",
+    padding: 16,
+    marginBottom: 12,
+    borderRadius: 12,
+    alignItems: "center",
+    shadowColor: "#000",
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  catName: { fontWeight: "700", fontSize: 16, color: "#2E7D32" },
+  catCount: { color: "#666", marginTop: 4 },
+  categoryHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 10,
+  },
+  categoryTitle: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#2E7D32",
+    marginLeft: 10,
+  },
+});
