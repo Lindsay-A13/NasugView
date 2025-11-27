@@ -29,11 +29,14 @@ import SubmitReviewNo from '../sections/SubmitReviewNo';
 export type RootStackParamList = {
   Login: undefined;
   Signup: undefined;
+
   Tabs: { username: string; profileImage?: string; coverImage?: string };
   Home2: { username: string; profileImage?: string; coverImage?: string };
   Profile: undefined;
+
   EventCalendar: undefined;
   BusinessCalendar: undefined;
+
   MyCart: { username?: string };
   Marketplace: undefined;
   Ureviews: { username: string };
@@ -56,23 +59,30 @@ export type RootStackParamList = {
     category?: string;
   };
 
-  SubmitReview: {
-    name: string;
-    image: any;
-    address: string;
-    username: string;
-    category?: string;
-  };
+SubmitReview: {
+  id: number;        // ✅ Added
+  name: string;
+  image: any;
+  address: string;
+  username: string;
+  category?: string;
+  fname: string;
+  lname: string;
+};
 
-  SubmitReviewNo: {
-    name: string;
-    image: string;
-    address: string;
-    username: string;
-    category?: string;
-  };
+SubmitReviewNo: {
+  id: number;        // ✅ Added
+  name: string;
+  image: string;
+  address: string;
+  username: string;
+  category?: string;
+  fname: string;
+  lname: string;
+};
 
   BusinessProfile: undefined;
+
   ProfessionalDashboard: {
     username: string;
     profileImage?: string;
@@ -97,10 +107,11 @@ export type RootStackParamList = {
   SettingsSection: undefined;
   Orders: undefined; // consumer orders
 
-  // ✅ Business Owner Orders
   OrdersList: undefined;
+
   OrderDetails: { reference_code: string };
 };
+
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 

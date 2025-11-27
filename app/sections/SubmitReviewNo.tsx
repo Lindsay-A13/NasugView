@@ -176,14 +176,13 @@ export default function SubmitReviewNo() {
       keyboardShouldPersistTaps="handled"
     >
       <View>
-        <View style={styles.businessHeader}>
-          <View style={styles.businessInfo}>
-            <Text style={styles.businessName}>{name}</Text>
-            <Text style={styles.businessLocation}>📍 {address}</Text>
-          </View>
-        </View>
+              <View style={styles.businessHeader}>
+                <View style={styles.businessInfo}>
+                  <Text style={styles.heading}>What do you recommend about {name}?</Text>
+                  <Text style={styles.businessLocation}>📍 {address}</Text>
+                </View>
+              </View>
 
-        <Text style={styles.heading}>What didn’t you like about {name}?</Text>
         <View style={styles.tagsContainer}>
           {tags.map((tag) => (
             <TouchableOpacity

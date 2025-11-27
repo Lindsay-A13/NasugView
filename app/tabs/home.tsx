@@ -266,14 +266,15 @@ export default function Home() {
                 key={index}
                 style={styles.featuredCard}
                 onPress={() =>
-                  navigation.navigate('BusinessDetails', {
-                    id: Number(item.id),
-                    name: item.name,
-                    image: item.image,
-                    address: item.location,
-                    username: username ?? '',
-                  })
-                }
+                navigation.navigate('BusinessDetails', {
+                  id: Number(item.id),     // ⭐ REQUIRED
+                  name: item.name,
+                  image: item.image,
+                  address: item.location,
+                  username: username ?? '',
+                })
+              }
+
               >
                 <Image source={{ uri: item.image }} style={styles.featuredImage} />
                 <View style={styles.cardTextRow}>

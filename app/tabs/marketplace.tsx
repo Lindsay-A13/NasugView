@@ -200,13 +200,15 @@ export default function Marketplace() {
       <TouchableOpacity
         style={styles.card}
         onPress={() =>
-          navigation.navigate('BusinessDetails', {
-            name: item.name,
-            image: item.image_url,
-            address: item.address,
-            username: username,
-          })
-        }
+  navigation.navigate('BusinessDetails', {
+    id: item.id,                     // ⭐ REQUIRED
+    name: item.name,
+    image: item.image_url,
+    address: item.address,
+    username: username,
+  })
+}
+
       >
         <Image source={{ uri: item.image_url }} style={[styles.cardImage, { height: fixedHeight }]} />
         <View style={styles.cardContent}>

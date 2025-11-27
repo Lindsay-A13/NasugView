@@ -52,6 +52,7 @@ export default function Profile() {
 
   const pickAndUploadImage = async (type: 'profile' | 'cover') => {
     if (uploading) return;
+
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
@@ -98,13 +99,11 @@ export default function Profile() {
 
       if (!responseData.success) throw new Error(responseData.message || 'Upload failed');
 
-      // Only the real filename stored in state
       const newImageFilename = responseData.image;
 
       if (type === 'profile') setProfileImage(newImageFilename);
       else setCoverImage(newImageFilename);
 
-      // Safe onUpdate call
       onUpdate?.({
         profileImage: type === 'profile' ? newImageFilename : profileImage,
         coverImage: type === 'cover' ? newImageFilename : coverImage,
@@ -119,17 +118,28 @@ export default function Profile() {
     }
   };
 
-  const loadReviews = async () => {
-    try {
-      const res = await fetch(`${BASE_URL}/load_user_reviews.php?username=${username}`);
-      const data = await res.json();
-      if (data.success) setReviews(data.reviews);
-    } catch (e) {
-      console.error('Fetch error:', e);
-    }
-  };
+  // Load logged-in user's reviews
+const loadReviews = async () => {
+  try {
+    const res = await fetch(`${BASE_URL}/load_user_reviews.php?username=${username}`);
+    const data = await res.json();
 
-  React.useEffect(() => { loadReviews(); }, []);
+    if (data.success && Array.isArray(data.reviews)) {
+      setReviews(data.reviews); // backend already filtered
+    } else {
+      setReviews([]);
+    }
+  } catch (e) {
+    console.error('Fetch error:', e);
+    setReviews([]);
+  }
+};
+
+
+
+  React.useEffect(() => {
+    loadReviews();
+  }, []);
 
   const handleGoBack = () => {
     onUpdate?.({ profileImage, coverImage });
@@ -178,6 +188,20 @@ export default function Profile() {
           </View>
         </View>
 
+        {/* My Reviews Section */}
+        <View style={{ paddingHorizontal: 15, marginTop: 20 }}>
+          <Text style={{ fontSize: 18, fontWeight: '600', marginBottom: 10 }}>
+            My Reviews
+          </Text>
+
+          {reviews.length === 0 && (
+            <Text style={{ fontSize: 14, color: '#777' }}>
+              You have not posted any reviews yet.
+            </Text>
+          )}
+        </View>
+
+        {/* Reviews List */}
         {reviews.map((review, index) => (
           <View key={index} style={styles.reviewCard}>
             {review.image_path && (
@@ -187,13 +211,16 @@ export default function Profile() {
                 resizeMode="cover"
               />
             )}
+
             <View style={{ padding: 10 }}>
               <Text style={styles.businessName}>{review.business_name}</Text>
               <Text style={styles.comment}>{review.comment}</Text>
               <Text style={styles.ratings}>
                 Excellent: {review.excellent_rating} | Service: {review.service_rating}
               </Text>
-              <Text style={styles.date}>{new Date(review.created_at).toLocaleDateString()}</Text>
+              <Text style={styles.date}>
+                {new Date(review.created_at).toLocaleDateString()}
+              </Text>
             </View>
           </View>
         ))}
@@ -237,7 +264,7 @@ export default function Profile() {
   );
 }
 
-// Styles (same as your original)
+// Styles
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#fff' },
   scrollContent: { paddingBottom: 50 },

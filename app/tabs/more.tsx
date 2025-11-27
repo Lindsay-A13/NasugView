@@ -111,16 +111,6 @@ export default function MoreScreen({ navigation }: any) {
       {/* 👔 Business Owner Specific Options */}
       {role === 'business_owner' && (
         <>
-          {/* ⭐ Reviews */}
-          <TouchableOpacity style={styles.option}>
-            <Ionicons
-              name="star-outline"
-              size={24}
-              color="#008000"
-              style={styles.icon}
-            />
-            <Text style={styles.optionText}>Reviews</Text>
-          </TouchableOpacity>
 
           {/* 📊 Professional Dashboard */}
           <TouchableOpacity style={styles.option} onPress={goToDashboard}>

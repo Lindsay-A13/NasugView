@@ -27,51 +27,77 @@ type ReviewType = {
   created_at: string;
   image_path?: string;
   images?: string[];
-  is_anonymous?: string;
+  anonymous?: string; 
 };
 
 export default function Review() {
   const route = useRoute();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { name, image, address, username, category } = route.params as {
+
+  // 👇 business_id is `id`
+  const { id, name, image, address, username, category } = route.params as {
+    id: number;
     name: string;
     image: string;
     address: string;
     username: string;
     category?: string;
   };
+
   const businessCategory = category ?? '';
 
   const [reviews, setReviews] = useState<ReviewType[]>([]);
   const [ratingStats, setRatingStats] = useState<number[]>([0, 0, 0, 0, 0]);
-  const [role, setRole] = useState<string | null>(null); // <- user role
+  const [role, setRole] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [modalVisible, setModalVisible] = useState(false);
   const [selectedImageUri, setSelectedImageUri] = useState<string | null>(null);
   const [selectedTag, setSelectedTag] = useState('All');
 
+  // 👇 NEW: This will hold the true business name from DB
+  const [businessName, setBusinessName] = useState(name);
+
+  const [fname, setFname] = useState('');
+  const [lname, setLname] = useState('');
+
   const tags = ['All', 'Good Product/Service', 'Bad Product/Service', 'Nice Experience', 'Bad Experience'];
 
-  // ✅ Load role from AsyncStorage on mount
+  // Load user info
   useEffect(() => {
-    const loadRole = async () => {
+    const loadUserInfo = async () => {
       const storedRole = await AsyncStorage.getItem('role');
+      const f = await AsyncStorage.getItem('fname');
+      const l = await AsyncStorage.getItem('lname');
+
       setRole(storedRole);
+      setFname(f || '');
+      setLname(l || '');
     };
-    loadRole();
+
+    loadUserInfo();
   }, []);
 
+  // FETCH REVIEWS WITH business_id
   const fetchReviews = async (silent = false) => {
     try {
       if (!silent) setRefreshing(true);
-      const response = await fetch(`${BASE_URL}/get_reviews.php?business_name=${encodeURIComponent(name)}`);
+
+      const response = await fetch(`${BASE_URL}/get_reviews.php?business_id=${id}`);
       const data = await response.json();
+
       if (data.success) {
+        
+        // 👇 NEW: Replace business name with DB value
+        if (data.business_name) {
+          setBusinessName(data.business_name);
+        }
+
         const fixedReviews = data.reviews.map((r: any) => ({
           ...r,
           excellent_rating: Number(r.excellent_rating) || 0,
           service_rating: Number(r.service_rating) || 0,
         }));
+
         setReviews(fixedReviews);
         setRatingStats(data.star_counts);
       }
@@ -106,17 +132,27 @@ export default function Review() {
         contentContainerStyle={{ paddingBottom: 30 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => fetchReviews()} />}
       >
-        {/* ✅ Hide Yes/No buttons if user is business_owner */}
+        {/* Hide Yes/No if business owner */}
         {role !== 'business_owner' && (
           <>
             <Text style={styles.recommendText}>
-              Do you recommend <Text style={{ fontWeight: 'bold' }}>{name}</Text>?
+              Do you recommend <Text style={{ fontWeight: 'bold' }}>{businessName}</Text>?
             </Text>
+
             <View style={styles.recommendButtons}>
               <TouchableOpacity
                 style={styles.yesButton}
                 onPress={() =>
-                  navigation.navigate('SubmitReview', { name, image, address, username, category: businessCategory })
+                  navigation.navigate('SubmitReview', {
+                    id,
+                    name: businessName,
+                    image,
+                    address,
+                    username,
+                    category: businessCategory,
+                    fname,
+                    lname
+                  })
                 }
               >
                 <Text style={styles.buttonText}>Yes</Text>
@@ -125,7 +161,16 @@ export default function Review() {
               <TouchableOpacity
                 style={styles.noButton}
                 onPress={() =>
-                  navigation.navigate('SubmitReviewNo', { name, image, address, username, category: businessCategory })
+                  navigation.navigate('SubmitReviewNo', {
+                    id,
+                    name: businessName,
+                    image,
+                    address,
+                    username,
+                    category: businessCategory,
+                    fname,
+                    lname
+                  })
                 }
               >
                 <Text style={styles.noButtonText}>No</Text>
@@ -134,8 +179,8 @@ export default function Review() {
           </>
         )}
 
-        {/* Reviews Section */}
         <Text style={styles.sectionTitle}>Reviews</Text>
+
         <View style={styles.tagFilters}>
           {tags.map((tag) => (
             <TouchableOpacity
@@ -143,7 +188,9 @@ export default function Review() {
               style={[styles.tag, selectedTag === tag && styles.selectedTag]}
               onPress={() => setSelectedTag(tag)}
             >
-              <Text style={[styles.tagText, selectedTag === tag && styles.selectedTagText]}>{tag}</Text>
+              <Text style={[styles.tagText, selectedTag === tag && styles.selectedTagText]}>
+                {tag}
+              </Text>
             </TouchableOpacity>
           ))}
         </View>
@@ -153,6 +200,7 @@ export default function Review() {
             const count = ratingStats[5 - star] || 0;
             const total = ratingStats.reduce((a, b) => a + b, 0);
             const percent = total > 0 ? (count / total) * 100 : 0;
+
             return (
               <View key={star} style={styles.barRow}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', width: 50 }}>
@@ -169,10 +217,28 @@ export default function Review() {
         </View>
 
         {displayedReviews.map((review, index) => {
-          const formattedDate = new Date(review.created_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
-          const displayName = review.username?.toLowerCase() === 'anonymous' || review.is_anonymous === 'yes'
-            ? 'Anonymous User'
-            : `${review.fname} ${review.lname}`;
+          const formattedDate = new Date(review.created_at).toLocaleDateString('en-US', {
+            year: 'numeric', month: 'short', day: 'numeric',
+          });
+
+          // ⭐ Mask name if review is anonymous
+// ⭐ Mask name if anonymous
+// ⭐ Mask function
+const maskName = (text: string) => {
+  if (!text || text.length <= 1) return text;
+  return text[0] + "*".repeat(text.length - 1);
+};
+
+// ⭐ Determine if anonymous
+const isAnon = review.anonymous?.toLowerCase() === "yes";
+
+// ⭐ Display name
+const displayName = isAnon
+  ? `${maskName(review.fname)} ${maskName(review.lname)}`
+  : `${review.fname} ${review.lname}`;
+
+
+
 
           return (
             <View key={`${review.username}-${index}`} style={styles.reviewCard}>
@@ -205,7 +271,14 @@ export default function Review() {
                 ))}
               </View>
 
-              <Text style={[styles.comment, (review.excellent_rating < 3 || review.service_rating < 3) && { color: 'red' }]}>{review.comment}</Text>
+              <Text
+                style={[
+                  styles.comment,
+                  (review.excellent_rating < 3 || review.service_rating < 3) && { color: 'red' },
+                ]}
+              >
+                {review.comment}
+              </Text>
 
               {review.image_path && (
                 <TouchableOpacity
@@ -214,7 +287,7 @@ export default function Review() {
                     setModalVisible(true);
                   }}
                 >
-                  <Image source={{ uri: review.image_path }} style={styles.reviewImage} resizeMode="cover" />
+                  <Image source={{ uri: review.image_path }} style={styles.reviewImage} />
                 </TouchableOpacity>
               )}
             </View>
@@ -222,25 +295,32 @@ export default function Review() {
         })}
       </ScrollView>
 
-      {/* Modal for image preview */}
-      <Modal visible={modalVisible} transparent animationType="fade" onRequestClose={() => setModalVisible(false)}>
+      <Modal
+        visible={modalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setModalVisible(false)}
+      >
         <Pressable style={styles.modalBackground} onPress={() => setModalVisible(false)}>
-          <Image source={{ uri: selectedImageUri || undefined }} style={styles.fullscreenImage} resizeMode="contain" />
+          <Image
+            source={{ uri: selectedImageUri || undefined }}
+            style={styles.fullscreenImage}
+            resizeMode="contain"
+          />
         </Pressable>
       </Modal>
     </>
   );
 }
 
-
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#fff', padding: 15 },
   recommendText: { fontSize: 14, color: '#333', marginBottom: 5 },
   recommendButtons: { flexDirection: 'row', gap: 10, marginBottom: 15 },
-  noButtonText: { color: '#333', fontWeight: 'bold' },
   yesButton: { backgroundColor: '#008000', paddingHorizontal: 15, paddingVertical: 6, borderRadius: 6 },
   noButton: { backgroundColor: '#ddd', paddingHorizontal: 15, paddingVertical: 6, borderRadius: 6 },
   buttonText: { color: '#fff', fontWeight: 'bold' },
+  noButtonText: { color: '#333', fontWeight: 'bold' },
   sectionTitle: { fontSize: 18, fontWeight: 'bold', marginBottom: 10 },
   starsRow: { flexDirection: 'row', marginVertical: 4 },
   ratingBreakdown: { marginBottom: 15 },
@@ -248,8 +328,14 @@ const styles = StyleSheet.create({
   starLabel: { width: 14, marginRight: 6, fontSize: 12 },
   barBackground: { flex: 1, backgroundColor: '#eee', height: 8, borderRadius: 4 },
   barFill: { backgroundColor: '#008000', height: 8, borderRadius: 4 },
-  tagFilters: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', marginBottom: 15, gap: 8 },
-  tag: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 15, borderWidth: 1, borderColor: '#008000' },
+  tagFilters: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: 15, gap: 8 },
+  tag: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: '#008000',
+  },
   selectedTag: { backgroundColor: '#008000' },
   tagText: { fontSize: 12, color: '#008000' },
   selectedTagText: { color: '#fff' },
@@ -257,8 +343,13 @@ const styles = StyleSheet.create({
   reviewerName: { fontWeight: 'bold', marginBottom: 4 },
   comment: { fontSize: 14, color: '#333' },
   reviewImage: { width: 80, height: 80, borderRadius: 6, marginTop: 8 },
-  countText: { width: 30, fontSize: 12, color: '#666', textAlign: 'left' },
-  modalBackground: { flex: 1, backgroundColor: 'rgba(0,0,0,0.9)', justifyContent: 'center', alignItems: 'center' },
+  countText: { width: 30, fontSize: 12, color: '#666' },
+  modalBackground: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.9)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   fullscreenImage: { width: '90%', height: '90%' },
   reviewDate: { fontSize: 12, color: '#666' },
 });

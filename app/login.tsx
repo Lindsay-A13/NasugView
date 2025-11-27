@@ -99,18 +99,12 @@ export default function Login({ navigation }: Props) {
           {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.loginButtonText}>Log In</Text>}
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.googleButton} onPress={handleGoogleSignIn}>
-          <Image source={require('../assets/images/google.png')} style={styles.googleLogo} />
-          <Text style={styles.googleText}>Continue with Google</Text>
-        </TouchableOpacity>
 
         <TouchableOpacity onPress={() => navigation.navigate('Signup')}>
           <Text style={{ marginTop: 15, color: '#008000' }}>Don't have an account? Sign up</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity>
-          <Text style={styles.forgotText}>Forgot password?</Text>
-        </TouchableOpacity>
+  
       </View>
 
       {/* Modal for errors */}

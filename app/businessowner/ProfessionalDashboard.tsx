@@ -61,7 +61,7 @@ export default function ProfessionalDashboard() {
     distribution: [0, 0, 0, 0, 0],
   });
 
-  const businessName = "Croshei Things";
+  const businessName = "      ";
 
   const [businessUserId, setBusinessUserId] = useState<number | null>(null);
 
@@ -202,7 +202,7 @@ export default function ProfessionalDashboard() {
     <ScrollView style={styles.container}>
       {/* Header */}
       <View style={styles.headerContainer}>
-        <Text style={styles.header}>Insights — {businessName}</Text>
+        <Text style={styles.header}>Insights{businessName}</Text>
       </View>
 
       {/* Tabs */}

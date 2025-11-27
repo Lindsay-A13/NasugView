@@ -128,45 +128,70 @@ export default function MyCart() {
       .toFixed(2);
   };
 
-  const confirmOrder = async () => {
-    if (selectedItems.length === 0) {
-      Alert.alert('No Items Selected', 'Please select items to order.');
+ const confirmOrder = async () => {
+  if (!user) {
+    Alert.alert('Login Required', 'Please login first to place an order.');
+    return;
+  }
+
+  if (selectedItems.length === 0) {
+    Alert.alert('No Items Selected', 'Please select items to order.');
+    return;
+  }
+
+  const batchCode = 'ORD-' + Math.random().toString(36).substring(2, 8).toUpperCase();
+  setReferenceCode(batchCode);
+
+  const orderData = cartItems
+    .filter((item) => selectedItems.includes(item.cart_id))
+    .map((item) => ({
+      user_id: user.id,
+      product_id: item.product_id,
+      quantity: item.quantity,
+      price: item.price,
+      batch_code: batchCode,
+    }));
+
+  try {
+    const response = await fetch(`${BASE_URL}place_order.php`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orders: orderData }),
+    });
+
+    // Get raw response text
+    const rawText = await response.text();
+    console.log("📦 RAW place_order.php response:", rawText);
+
+    // Attempt JSON parsing
+    let json;
+    try {
+      json = JSON.parse(rawText);
+    } catch {
+      Alert.alert("Server Error", "The server returned an invalid response.\n\nCheck console logs.");
+      console.log("❌ JSON PARSE FAILED. Raw text:", rawText);
       return;
     }
 
-    const batchCode = 'ORD-' + Math.random().toString(36).substring(2, 8).toUpperCase();
-    setReferenceCode(batchCode);
-
-    const orderData = cartItems
-      .filter((item) => selectedItems.includes(item.cart_id))
-      .map((item) => ({
-        user_id: user.id,
-        product_id: item.product_id,
-        quantity: item.quantity,
-        price: item.price,
-        batch_code: batchCode,
-      }));
-
-    try {
-      const response = await fetch(`${BASE_URL}/place_order.php`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orders: orderData }),
-      });
-      const json = await response.json();
-
-      if (json.success) {
-        // Show the modal instead of Alert
-        setModalVisible(true);
-        setCartItems(cartItems.filter((item) => !selectedItems.includes(item.cart_id)));
-        setSelectedItems([]);
-      } else {
-        Alert.alert('Error', json.message || 'Failed to confirm order.');
-      }
-    } catch (error) {
-      console.error('⚠️ Error confirming order:', error);
+    // Successful order
+    if (json.success) {
+      setModalVisible(true);
+      setCartItems(prev => prev.filter(item => !selectedItems.includes(item.cart_id)));
+      setSelectedItems([]);
+      return;
     }
-  };
+
+    // Error handled by PHP
+    Alert.alert("Error", json.message || "Order failed.");
+    console.log("❌ SERVER ERROR:", json);
+
+  } catch (error) {
+    console.log("⚠️ NETWORK/REQUEST ERROR:", error);
+    Alert.alert("Network Error", "Unable to confirm order. Try again.");
+  }
+};
+
+
 
   const renderRightActions = (cartId: number) => {
     return (
