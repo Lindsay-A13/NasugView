@@ -290,7 +290,7 @@ export default function BusinessProfile() {
       </View>
 
       <View style={styles.tabRow}>
-        {["Posting", "Info", "Reviews"].map((tab) => (
+        {["Posting", "Info"].map((tab) => (
           <TouchableOpacity
             key={tab}
             onPress={() => setActiveTab(tab as any)}

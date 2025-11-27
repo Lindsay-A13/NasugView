@@ -1,152 +1,147 @@
-import { Ionicons } from "@expo/vector-icons";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useNavigation } from "@react-navigation/native";
-import React, { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import { BASE_URL } from "../utils/api";
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import type { RootStackParamList } from '../navigation/StackNavigator';
+import { BASE_URL } from '../utils/api';
 
-type NotificationItem = {
+type NavigationProp = NativeStackNavigationProp<RootStackParamList, 'Tabs'>;
+
+interface NotificationItem {
   id: number;
   user_id: number;
-  type: "order" | "event" | "reminder";
+  business_id: number;
+  businessname: string;
+  order_reference: string;
   title: string;
   message: string;
-  reference_code?: string;
-  is_read: 0 | 1;
+  is_read: number;
   created_at: string;
-};
+}
 
 export default function Notifications() {
-  const navigation = useNavigation<any>();
+  const navigation = useNavigation<NavigationProp>();
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [userId, setUserId] = useState<number | null>(null);
 
   useEffect(() => {
-    const fetchUser = async () => {
-      const id = await AsyncStorage.getItem("user_id");
-      if (id) setUserId(parseInt(id));
-    };
-    fetchUser();
-  }, []);
-
-  const fetchNotifications = async () => {
-    if (!userId) return;
-    try {
-      setLoading(true);
-      const res = await fetch(`${BASE_URL}/get_notifications.php`);
-      const json = await res.json();
-      if (json.success && Array.isArray(json.notifications)) {
-        setNotifications(json.notifications);
-      } else {
-        setNotifications([]);
+    const fetchUserId = async () => {
+      try {
+        const stored = await AsyncStorage.getItem('userId');
+        if (stored) setUserId(Number(stored));
+      } catch (err) {
+        console.error("Failed to load userId:", err);
       }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  };
+    };
+    fetchUserId();
+  }, []);
 
   useEffect(() => {
     if (userId) fetchNotifications();
   }, [userId]);
 
-  const markAsRead = async (id: number) => {
+  const fetchNotifications = async () => {
+    if (!userId) return;
+    setLoading(true);
+
     try {
-      const formData = new FormData();
-      formData.append("id", id.toString());
-      await fetch(`${BASE_URL}/mark_notification_read.php`, { method: "POST", body: formData });
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === id ? { ...n, is_read: 1 } : n))
-      );
+      const response = await fetch(`${BASE_URL}get_notifications.php?user_id=${userId}`);
+      const raw = await response.text();
+
+      if (!raw || raw.trim() === "" || raw.trim().startsWith("<")) {
+        Alert.alert("Error", "Server returned invalid response.");
+        return;
+      }
+
+      const json = JSON.parse(raw);
+      if (json.success === true) {
+        setNotifications(json.notifications || []);
+      } else {
+        Alert.alert("Warning", json.message || "Failed to fetch notifications.");
+      }
+
     } catch (err) {
-      console.error(err);
+      Alert.alert("Error", "Something went wrong while fetching notifications.");
+    } finally {
+      setLoading(false);
     }
   };
 
-  const handlePress = (item: NotificationItem) => {
-    if (!item.is_read) markAsRead(item.id);
+  const handlePress = async (notif: NotificationItem) => {
+    if (notif.is_read === 0) {
+      try {
+        const res = await fetch(`${BASE_URL}mark_notification_read.php`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ notification_id: notif.id }),
+        });
+        const json = await res.json();
+        if (json.success) {
+          setNotifications(prev =>
+            prev.map(n => (n.id === notif.id ? { ...n, is_read: 1 } : n))
+          );
+        }
+      } catch (err) {
+        console.error("Error marking notification read:", err);
+      }
+    }
 
-    if (item.reference_code) {
-      navigation.navigate("OrderDetails", { reference_code: item.reference_code });
-    } else {
-      Alert.alert(item.title, item.message);
+    if (notif.order_reference) {
+      navigation.navigate('OrderDetails', { reference_code: notif.order_reference });
     }
   };
 
-  const renderItem = ({ item }: { item: NotificationItem }) => (
-    <TouchableOpacity
-      style={[styles.card, item.is_read === 0 && styles.unreadCard]}
-      onPress={() => handlePress(item)}
-    >
-      <View style={styles.cardHeader}>
-        <Ionicons
-          name={item.type === "order" ? "cart-outline" : "notifications-outline"}
-          size={20}
-          color="#333"
-          style={{ marginRight: 6 }}
-        />
-        <Text style={styles.cardTitle}>{item.title}</Text>
-        <Text style={styles.time}>{item.created_at}</Text>
-      </View>
-      <Text style={styles.message}>{item.message}</Text>
-      {item.reference_code && <Text style={styles.link}>View Details</Text>}
-    </TouchableOpacity>
-  );
+  const getDateLabel = (createdAt: string) => {
+    const notifDate = new Date(createdAt);
+    const now = new Date();
+    const diffTime = now.getTime() - notifDate.getTime();
+    const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+
+    if (diffDays === 0 && now.getDate() === notifDate.getDate()) return "Today";
+    if (diffDays <= 1) return "Yesterday";
+    return notifDate.toLocaleDateString();
+  };
 
   return (
-    <View style={styles.container}>
+    <ScrollView style={styles.container} contentContainerStyle={{ flexGrow: 1 }}>
       {loading ? (
         <ActivityIndicator size="large" color="#2e7d32" />
-      ) : notifications.length > 0 ? (
-        <FlatList
-          data={notifications}
-          keyExtractor={(item) => item.id.toString()}
-          renderItem={renderItem}
-          refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={fetchNotifications} />
-          }
-          contentContainerStyle={{ paddingBottom: 40 }}
-        />
-      ) : (
+      ) : notifications.length === 0 ? (
         <View style={styles.emptyContainer}>
-          <Text style={styles.emptyText}>No notifications found.</Text>
+          <Text style={styles.emptyText}>No notifications yet.</Text>
         </View>
+      ) : (
+        notifications.map((item) => (
+          <TouchableOpacity
+            key={item.id}
+            style={[styles.card, item.is_read === 0 && styles.unread]}
+            onPress={() => handlePress(item)}
+          >
+            <Text style={styles.title}>{item.title}</Text>
+            <Text style={styles.message}>{item.message}</Text>
+            <Text style={styles.subText}>From: {item.businessname}</Text>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
+              <Text style={styles.time}>{new Date(item.created_at).toLocaleTimeString()}</Text>
+              <Text style={styles.dateLabel}>{getDateLabel(item.created_at)}</Text>
+            </View>
+          </TouchableOpacity>
+        ))
       )}
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#fff", padding: 16 },
-  card: {
-    backgroundColor: "#fff",
-    padding: 12,
-    borderRadius: 8,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: "#eee",
-  },
-  unreadCard: {
-    backgroundColor: "#eaf8f0", // green for unread
-  },
-  cardHeader: { flexDirection: "row", alignItems: "center", marginBottom: 6 },
-  cardTitle: { fontWeight: "bold", flex: 1 },
-  time: { fontSize: 12, color: "#777" },
-  message: { fontSize: 13, color: "#444", marginBottom: 6 },
-  link: { color: "#0080ff", fontWeight: "500", fontSize: 13 },
-  emptyContainer: { alignItems: "center", justifyContent: "center", marginTop: 40 },
-  emptyText: { fontSize: 16, color: "#777" },
+  container: { flex: 1, padding: 15, backgroundColor: '#fff' },
+  card: { backgroundColor: '#f9f9f9', padding: 12, borderRadius: 8, marginBottom: 12 },
+  unread: { backgroundColor: '#eaf8f0', borderColor: '#4CAF50', borderWidth: 1 },
+  title: { fontWeight: 'bold', fontSize: 15 },
+  message: { marginTop: 6, color: '#444' },
+  subText: { fontSize: 13, color: '#555', marginTop: 4 },
+  time: { fontSize: 12, color: '#777' },
+  dateLabel: { fontSize: 12, color: '#2e7d32', fontWeight: 'bold' },
+  emptyContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', marginTop: 50 },
+  emptyText: { fontSize: 16, color: '#777' },
 });

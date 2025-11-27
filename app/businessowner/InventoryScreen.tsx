@@ -8,6 +8,7 @@ import {
   FlatList,
   Image,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   SafeAreaView,
   ScrollView,
@@ -17,7 +18,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { BASE_URL } from "../utils/api";
+import { BASE_URL } from "../utils/api"; // ✅ FIXED IMPORT
 
 
 interface Product {
@@ -27,6 +28,7 @@ interface Product {
   category: string;
   quantity: number;
 }
+
 
 export default function InventoryScreen() {
   const [products, setProducts] = useState<Product[]>([]);
@@ -40,12 +42,20 @@ export default function InventoryScreen() {
   const [customCategory, setCustomCategory] = useState("");
   const [categories, setCategories] = useState<string[]>([]);
   const [image, setImage] = useState<string | null>(null);
+
+  // Category tab
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+
+  // Bulk stock modal
+  const [stockModalVisible, setStockModalVisible] = useState(false);
+  const [stockAmount, setStockAmount] = useState("1");
+  const [stockAction, setStockAction] = useState<"add" | "remove">("add");
+  const [activeProductId, setActiveProductId] = useState<number | null>(null);
 
   const [businessId, setBusinessId] = useState<string | null>(null);
 
+  // Load business ID
   useEffect(() => {
-    // Load logged-in business ID
     const loadBusinessId = async () => {
       const id = await AsyncStorage.getItem("businessUserId");
       if (!id) {
@@ -61,7 +71,7 @@ export default function InventoryScreen() {
   const fetchProducts = async (id: string) => {
     setLoading(true);
     try {
-      const res = await fetch(`${BASE_URL}get_products.php?business_id=${id}`);
+      const res = await fetch(`${BASE_URL}get_products2.php?business_id=${id}`);
       const data = await res.json();
 
       if (Array.isArray(data)) {
@@ -121,7 +131,7 @@ export default function InventoryScreen() {
     }
 
     const formData = new FormData();
-    formData.append("business_id", businessId); // ✅ Use logged-in businessId
+    formData.append("business_id", businessId);
     formData.append("name", newName.trim());
     formData.append("price", newPrice);
     formData.append("category", finalCategory);
@@ -158,11 +168,8 @@ export default function InventoryScreen() {
   };
 
   /** 🧮 Update Stock **/
-  const adjustStock = async (
-    product_id: number,
-    action: "add" | "remove",
-    amount: number
-  ) => {
+  const adjustStock = async (product_id: number, action: "add" | "remove", amount: number) => {
+    if (!businessId) return;
     try {
       const res = await fetch(`${BASE_URL}update_stock.php`, {
         method: "POST",
@@ -172,19 +179,8 @@ export default function InventoryScreen() {
 
       const data = await res.json();
       if (data.success) {
-        setProducts((prev) =>
-          prev.map((p) =>
-            p.product_id === product_id
-              ? {
-                  ...p,
-                  quantity:
-                    action === "add"
-                      ? p.quantity + amount
-                      : Math.max(p.quantity - amount, 0),
-                }
-              : p
-          )
-        );
+        Alert.alert("Success", `Stock ${action === "add" ? "added" : "removed"} successfully!`);
+        fetchProducts(businessId);
       } else {
         Alert.alert("Error", data.message || "Failed to update stock.");
       }
@@ -193,7 +189,7 @@ export default function InventoryScreen() {
     }
   };
 
-  /** 🧾 Render Product **/
+  /** 🧮 Render Product **/
   const renderProduct = ({ item }: { item: Product }) => (
     <View style={styles.productCard}>
       <View style={{ flex: 1 }}>
@@ -207,9 +203,14 @@ export default function InventoryScreen() {
       <View style={styles.stockControls}>
         <TouchableOpacity
           style={[styles.stockBtn, { backgroundColor: "#43A047" }]}
-          onPress={() => adjustStock(item.product_id, "add", 1)}
+          onPress={() => {
+            setActiveProductId(item.product_id);
+            setStockAction("add");
+            setStockAmount("1");
+            setStockModalVisible(true);
+          }}
         >
-          <Text style={styles.stockBtnText}>+1</Text>
+          <Text style={styles.stockBtnText}>+</Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.stockBtn, { backgroundColor: "#E53935" }]}
@@ -218,21 +219,22 @@ export default function InventoryScreen() {
               Alert.alert("Notice", "No stock to remove.");
               return;
             }
-            adjustStock(item.product_id, "remove", 1);
+            setActiveProductId(item.product_id);
+            setStockAction("remove");
+            setStockAmount("1");
+            setStockModalVisible(true);
           }}
         >
-          <Text style={styles.stockBtnText}>-1</Text>
+          <Text style={styles.stockBtnText}>-</Text>
         </TouchableOpacity>
       </View>
     </View>
   );
 
-  /** 🧭 Category Overview **/
+  /** 🧭 Category Grid **/
   const renderCategoryGrid = () => {
     if (selectedCategory) {
-      const filtered = products.filter(
-        (p) => p.category === selectedCategory
-      );
+      const filtered = products.filter((p) => p.category === selectedCategory);
       return (
         <View style={{ flex: 1 }}>
           <View style={styles.categoryHeader}>
@@ -255,29 +257,31 @@ export default function InventoryScreen() {
       );
     }
 
-    // Grid of categories
     return (
-      <View style={styles.gridContainer}>
-        {categories.map((cat) => {
-          const count = products.filter((p) => p.category === cat).length;
+      <FlatList
+        data={categories}
+        keyExtractor={(item) => item}
+        numColumns={2}
+        contentContainerStyle={{ padding: 16 }}
+        renderItem={({ item }) => {
+          const count = products.filter((p) => p.category === item).length;
           return (
             <TouchableOpacity
-              key={cat}
               style={styles.categoryCard}
-              onPress={() => setSelectedCategory(cat)}
+              onPress={() => setSelectedCategory(item)}
             >
               <Ionicons name="pricetag-outline" size={28} color="#2E7D32" />
-              <Text style={styles.catName}>{cat}</Text>
+              <Text style={styles.catName}>{item}</Text>
               <Text style={styles.catCount}>{count} items</Text>
             </TouchableOpacity>
           );
-        })}
-      </View>
+        }}
+      />
     );
   };
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={{ flex: 1 }}>
       {/* Tabs */}
       <View style={styles.tabBar}>
         <TouchableOpacity
@@ -332,16 +336,12 @@ export default function InventoryScreen() {
           keyExtractor={(i) => String(i.product_id)}
           renderItem={renderProduct}
           refreshing={loading}
-          onRefresh={() => fetchProducts(businessId!)}
+          onRefresh={() => businessId && fetchProducts(businessId)}
           contentContainerStyle={{ padding: 12 }}
         />
       )}
 
-      {tab === "categories" && (
-        <ScrollView contentContainerStyle={{ padding: 16 }}>
-          {renderCategoryGrid()}
-        </ScrollView>
-      )}
+      {tab === "categories" && <View style={{ flex: 1 }}>{renderCategoryGrid()}</View>}
 
       {tab === "add" && (
         <KeyboardAvoidingView
@@ -389,21 +389,13 @@ export default function InventoryScreen() {
 
             <TouchableOpacity style={styles.imagePicker} onPress={pickImage}>
               <Ionicons name="image-outline" size={20} color="#2E7D32" />
-              <Text style={{ color: "#2E7D32", marginLeft: 6 }}>
-                Select Image
-              </Text>
+              <Text style={{ color: "#2E7D32", marginLeft: 6 }}>Select Image</Text>
             </TouchableOpacity>
 
             {image && (
               <Image
                 source={{ uri: image }}
-                style={{
-                  width: 120,
-                  height: 120,
-                  marginTop: 10,
-                  borderRadius: 10,
-                  alignSelf: "center",
-                }}
+                style={{ width: 120, height: 120, marginTop: 10, borderRadius: 10, alignSelf: "center" }}
               />
             )}
 
@@ -414,115 +406,104 @@ export default function InventoryScreen() {
           </ScrollView>
         </KeyboardAvoidingView>
       )}
+
+      {/* Bulk Stock Modal */}
+      <Modal
+        visible={stockModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setStockModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <Text style={{ fontWeight: "700", marginBottom: 10 }}>
+              {stockAction === "add" ? "Add Stock" : "Remove Stock"}
+            </Text>
+            <TextInput
+              style={styles.modalInput}
+              keyboardType="number-pad"
+              value={stockAmount}
+              onChangeText={setStockAmount}
+            />
+            <View style={{ flexDirection: "row", marginTop: 12 }}>
+              <TouchableOpacity
+                style={[styles.modalBtn, { backgroundColor: "#2E7D32" }]}
+                onPress={() => {
+                  const amount = parseInt(stockAmount);
+                  if (activeProductId && !isNaN(amount) && amount > 0) {
+                    Alert.alert(
+                      "Confirm",
+                      `Are you sure you want to ${stockAction} ${amount} item(s)?`,
+                      [
+                        { text: "Cancel", style: "cancel" },
+                        {
+                          text: "Yes",
+                          onPress: () => {
+                            adjustStock(activeProductId, stockAction, amount);
+                            setStockModalVisible(false);
+                          },
+                        },
+                      ]
+                    );
+                  }
+                }}
+              >
+                <Text style={{ color: "#fff", fontWeight: "700" }}>Confirm</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalBtn, { backgroundColor: "#E53935" }]}
+                onPress={() => setStockModalVisible(false)}
+              >
+                <Text style={{ color: "#fff", fontWeight: "700" }}>Cancel</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#f9f9f9" },
-  tabBar: {
-    flexDirection: "row",
-    backgroundColor: "#fff",
-    borderBottomWidth: 1,
-    borderBottomColor: "#ddd",
-    justifyContent: "space-around",
-  },
+  tabBar: { flexDirection: "row", backgroundColor: "#fff", borderBottomWidth: 1, borderBottomColor: "#ddd", justifyContent: "space-around" },
   tab: { flex: 1, paddingVertical: 10, alignItems: "center" },
   tabText: { color: "#666", fontWeight: "600", marginTop: 3 },
   activeTab: { borderBottomWidth: 3, borderBottomColor: "#2E7D32" },
   activeText: { color: "#2E7D32", fontWeight: "700", marginTop: 3 },
-  productCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    padding: 12,
-    backgroundColor: "#fff",
-    marginBottom: 8,
-    borderRadius: 8,
-  },
+  productCard: { flexDirection: "row", alignItems: "center", padding: 12, backgroundColor: "#fff", marginBottom: 8, borderRadius: 8 },
   name: { fontWeight: "700", fontSize: 16 },
   meta: { color: "#666", marginTop: 4 },
   stock: { color: "#333", fontSize: 14, marginTop: 4 },
   stockControls: { flexDirection: "row", alignItems: "center" },
-  stockBtn: {
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 6,
-    marginLeft: 6,
-  },
-  stockBtnText: { color: "#fff", fontWeight: "600" },
+  stockBtn: { 
+  width: 48,          // make button square
+  height: 48,         // make button square
+  justifyContent: "center", 
+  alignItems: "center", 
+  borderRadius: 12,   // rounded corners
+  marginLeft: 6, 
+},
+stockBtnText: { 
+  color: "#fff", 
+  fontWeight: "700",  // bolder text
+  fontSize: 20,       // bigger text
+},
   form: { padding: 16 },
-  formTitle: {
-    fontWeight: "700",
-    fontSize: 18,
-    marginBottom: 12,
-    color: "#2E7D32",
-    textAlign: "center",
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: "#ddd",
-    borderRadius: 8,
-    padding: 10,
-    marginBottom: 10,
-    backgroundColor: "#fff",
-  },
-  pickerContainer: {
-    borderWidth: 1,
-    borderColor: "#ddd",
-    borderRadius: 8,
-    marginBottom: 8,
-    backgroundColor: "#fff",
-  },
-  imagePicker: {
-    flexDirection: "row",
-    alignItems: "center",
-    padding: 10,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: "#2E7D32",
-    justifyContent: "center",
-    backgroundColor: "#E8F5E9",
-    marginTop: 8,
-  },
-  addBtn: {
-    backgroundColor: "#2E7D32",
-    flexDirection: "row",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 12,
-    borderRadius: 8,
-    marginTop: 12,
-    gap: 6,
-  },
-  addBtnText: { color: "#fff", fontWeight: "600" },
-  gridContainer: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-  },
-  categoryCard: {
-    width: "47%",
-    backgroundColor: "#fff",
-    padding: 16,
-    marginBottom: 12,
-    borderRadius: 12,
-    alignItems: "center",
-    shadowColor: "#000",
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  catName: { fontWeight: "700", fontSize: 16, color: "#2E7D32" },
+  formTitle: { fontWeight: "700", fontSize: 18, marginBottom: 12, color: "#2E7D32", textAlign: "center" },
+  input: { borderWidth: 1, borderColor: "#ddd", borderRadius: 8, padding: 10, marginBottom: 10, backgroundColor: "#fff" },
+  pickerContainer: { borderWidth: 1, borderColor: "#ddd", borderRadius: 8, marginBottom: 8, backgroundColor: "#fff" },
+  imagePicker: { flexDirection: "row", alignItems: "center", padding: 10, borderRadius: 8, borderWidth: 1, borderColor: "#2E7D32", justifyContent: "center", backgroundColor: "#E8F5E9", marginTop: 8 },
+  addBtn: { backgroundColor: "#2E7D32", flexDirection: "row", justifyContent: "center", alignItems: "center", padding: 12, borderRadius: 8, marginTop: 12, gap: 6 },
+  addBtnText: { color: "#fff", fontWeight: "700" },
+  categoryCard: { flex: 1, backgroundColor: "#fff", padding: 12, margin: 6, borderRadius: 8, alignItems: "center" },
+  catName: { fontWeight: "700", fontSize: 16, marginTop: 6 },
   catCount: { color: "#666", marginTop: 4 },
-  categoryHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginBottom: 10,
-  },
-  categoryTitle: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#2E7D32",
-    marginLeft: 10,
-  },
+  categoryHeader: { flexDirection: "row", alignItems: "center", padding: 12 },
+  categoryTitle: { fontWeight: "700", fontSize: 18, marginLeft: 8 },
+  modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "center", alignItems: "center" },
+  modalContent: { backgroundColor: "#fff", borderRadius: 12, padding: 20, width: "80%" },
+  modalInput: { borderWidth: 1, borderColor: "#ddd", borderRadius: 8, padding: 10, marginBottom: 12 },
+  modalBtn: { flex: 1, padding: 10, borderRadius: 6, alignItems: "center", marginHorizontal: 4 },
 });
+

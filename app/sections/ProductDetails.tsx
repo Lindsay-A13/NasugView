@@ -25,135 +25,97 @@ export default function ProductDetails() {
   const route = useRoute<ProductDetailsRouteProp>();
   const navigation = useNavigation<any>();
 
+  // These are passed from BusinessDetails / product list
   const { product_id, name, product_name, price, category, media } =
     route.params as any;
 
-  const [product, setProduct] = useState<any>(null);
-  const [reviews, setReviews] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<any>(null);
+  const [loadingUser, setLoadingUser] = useState(true);
 
-  // ✅ Fetch logged-in user once
+  // ✅ Fetch logged-in user once (for Add to Cart)
   const fetchUser = useCallback(async () => {
     try {
       const storedUser = await AsyncStorage.getItem("user");
       if (storedUser) {
         const parsedUser = JSON.parse(storedUser);
         setUser(parsedUser);
-        // console.log("👤 Logged in user:", parsedUser);
       } else {
         console.log("⚠️ No user found in storage");
       }
     } catch (err) {
       console.error("❌ Error fetching user:", err);
+    } finally {
+      setLoadingUser(false);
     }
   }, []);
-
-  const fetchData = useCallback(async () => {
-    try {
-      setLoading(true);
-      const res = await fetch(
-        `${BASE_URL}/productDetails.php?product_id=${product_id}`
-      );
-      const data = await res.json();
-      if (data.success) {
-        setProduct(data.product);
-        setReviews(data.product.reviews || []);
-      } else {
-        setProduct({
-          name: name || product_name,
-          price,
-          category,
-          media,
-        });
-      }
-    } catch (err) {
-      console.error("❌ Fetch error:", err);
-      setProduct({
-        name: name || product_name,
-        price,
-        category,
-        media,
-      });
-    } finally {
-      setLoading(false);
-    }
-  }, [product_id]);
 
   useFocusEffect(
     useCallback(() => {
       fetchUser();
-      fetchData();
-    }, [fetchUser, fetchData])
+    }, [fetchUser])
   );
 
-const handleAddToCart = async () => {
-  try {
-    if (!user) {
-      Alert.alert("Login Required", "Please log in to add items to your cart.");
-      return;
-    }
-
-    const user_id = user.id || user.user_id;
-    if (!user_id) {
-      Alert.alert("Login Error", "User ID not found in storage.");
-      return;
-    }
-
-    console.log("🆔 Sending user_id:", user_id);
-    console.log("📦 Product ID:", product_id);
-
-    const res = await fetch(`${BASE_URL}/add_to_cart.php`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        user_id,
-        product_id,
-        quantity: 1,
-      }),
-    });
-
-    // 🧩 Read as text first to debug PHP output
-    const text = await res.text();
-    console.log("🧾 Raw Add to Cart response:", text);
-
-    // Try parsing JSON safely
-    let data;
+  const handleAddToCart = async () => {
     try {
-      data = JSON.parse(text);
-    } catch (err) {
-      console.error("⚠️ Response is not valid JSON. Maybe PHP error?");
-      Alert.alert("Server Error", "The server returned an invalid response.");
-      return;
+      if (!user) {
+        Alert.alert("Login Required", "Please log in to add items to your cart.");
+        return;
+      }
+
+      const user_id = user.id || user.user_id;
+      if (!user_id) {
+        Alert.alert("Login Error", "User ID not found in storage.");
+        return;
+      }
+
+      console.log("🆔 Sending user_id:", user_id);
+      console.log("📦 Product ID:", product_id);
+
+      const res = await fetch(`${BASE_URL}/add_to_cart.php`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          user_id,
+          product_id,
+          quantity: 1,
+        }),
+      });
+
+      const text = await res.text();
+      console.log("🧾 Raw Add to Cart response:", text);
+
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch (err) {
+        console.error("⚠️ Response is not valid JSON. Maybe PHP error?");
+        Alert.alert("Server Error", "The server returned an invalid response.");
+        return;
+      }
+
+      if (data.success) {
+        Alert.alert("✅ Added to Cart", data.message || "Product added to cart.");
+      } else {
+        Alert.alert("Error", data.message || "Unable to add to cart.");
+      }
+    } catch (error) {
+      console.error("❌ Add to Cart Error:", error);
+      Alert.alert("Error", "Something went wrong while adding to cart.");
     }
+  };
 
-    if (data.success) {
-      Alert.alert("✅ Added to Cart", data.message || "Product added to cart.");
-    } else {
-      Alert.alert("Error", data.message || "Unable to add to cart.");
-    }
-  } catch (error) {
-    console.error("❌ Add to Cart Error:", error);
-    Alert.alert("Error", "Something went wrong while adding to cart.");
-  }
-};
-
-
-  if (loading)
+  if (loadingUser) {
     return (
       <View style={styles.center}>
         <ActivityIndicator size="large" color="#27ae60" />
       </View>
     );
+  }
 
-  if (!product)
-    return (
-      <View style={styles.center}>
-        <Text>Product not found.</Text>
-      </View>
-    );
+  const images = media || [];
 
-  const images = product.media?.length ? product.media : media;
+  const displayName = name || product_name || "Product";
+  const displayPrice = product_id ? price : price; // just use from params
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
@@ -169,36 +131,29 @@ const handleAddToCart = async () => {
           ))}
         </ScrollView>
       ) : (
-        <Image source={{ uri: product.image }} style={styles.image} />
+        <View
+          style={[
+            styles.image,
+            { backgroundColor: "#eee", justifyContent: "center", alignItems: "center" },
+          ]}
+        >
+          <Text style={{ color: "#999" }}>No image available</Text>
+        </View>
       )}
 
-      <Text style={styles.title}>{product.name || name || product_name}</Text>
-      <Text style={styles.price}>₱{product.price || price}</Text>
+      <Text style={styles.title}>{displayName}</Text>
+      <Text style={styles.price}>₱{displayPrice}</Text>
 
       {/* ✅ Add to Cart Button */}
       <TouchableOpacity style={styles.cartButton} onPress={handleAddToCart}>
         <Text style={styles.cartButtonText}>🛒 Add to Cart</Text>
       </TouchableOpacity>
 
-      <View style={styles.section}>
+      {/* If you really want, you can keep a static Reviews section or remove it completely */}
+      {/* <View style={styles.section}>
         <Text style={styles.sectionTitle}>Reviews</Text>
-        {reviews.length > 0 ? (
-          reviews.map((r, i) => (
-            <View key={i} style={styles.reviewBox}>
-              <Text style={styles.reviewUser}>{r.username || "Anonymous"}</Text>
-              <Text style={styles.reviewDate}>
-                {new Date(r.created_at).toLocaleDateString()}
-              </Text>
-              <Text style={styles.reviewText}>{r.comment}</Text>
-              {r.image_review && (
-                <Image source={{ uri: r.image_review }} style={styles.reviewImage} />
-              )}
-            </View>
-          ))
-        ) : (
-          <Text style={styles.noReviews}>No reviews yet.</Text>
-        )}
-      </View>
+        <Text style={styles.noReviews}>No reviews yet.</Text>
+      </View> */}
     </ScrollView>
   );
 }
@@ -213,7 +168,12 @@ const styles = StyleSheet.create({
     alignSelf: "center",
     marginBottom: 12,
   },
-  title: { fontSize: 22, fontWeight: "bold", textAlign: "center", marginBottom: 8 },
+  title: {
+    fontSize: 22,
+    fontWeight: "bold",
+    textAlign: "center",
+    marginBottom: 8,
+  },
   price: {
     fontSize: 20,
     color: "#27ae60",
@@ -223,18 +183,6 @@ const styles = StyleSheet.create({
   },
   section: { marginBottom: 20 },
   sectionTitle: { fontSize: 18, fontWeight: "bold", marginBottom: 8 },
-  reviewBox: {
-    backgroundColor: "#f9f9f9",
-    padding: 10,
-    borderRadius: 8,
-    marginBottom: 10,
-    borderWidth: 1,
-    borderColor: "#eee",
-  },
-  reviewUser: { fontWeight: "bold", marginBottom: 2 },
-  reviewDate: { fontSize: 12, color: "#999", marginBottom: 5 },
-  reviewText: { fontSize: 15, color: "#333" },
-  reviewImage: { width: 100, height: 100, borderRadius: 8, marginTop: 6 },
   noReviews: { color: "#777", fontStyle: "italic" },
   cartButton: {
     backgroundColor: "#27ae60",
