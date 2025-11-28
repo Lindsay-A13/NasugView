@@ -14,7 +14,7 @@ import {
   View,
 } from 'react-native';
 import { Calendar } from 'react-native-calendars';
-import { AppEvent, EventRegistrationPayload, fetchEvents, fetchRegistrationOptions, submitEventRegistration } from '../utils/api';
+import { AppEvent, EventRegistrationPayload, fetchEvents, fetchRegistrationOptions, registerEvent } from '../utils/api';
 
 export default function EventCalendar() {
   const [selectedDate, setSelectedDate] = useState('');
@@ -250,7 +250,7 @@ export default function EventCalendar() {
 
     try {
       setSubmitting(true);
-      const res = await submitEventRegistration(payload);
+      const res = await registerEvent(payload);
       if (res?.success) {
         alert('Registration submitted.');
         setRegModalVisible(false);

@@ -36,7 +36,13 @@ export default function Login({ navigation }: Props) {
     const res = await loginUser(username, password);
     setLoading(false);
 
+    // ✅ DEBUG LOGS — ADDED ONLY
+    console.log("🔍 RAW LOGIN RESPONSE:", res);
+    console.log("🔍 TYPEOF RESPONSE:", typeof res);
+
     if (res.success) {
+      console.log("🔐 Parsed login data:", res.user); // NEW LOG
+
       try {
         // Save user info
         await AsyncStorage.setItem('user', JSON.stringify(res.user));
@@ -99,12 +105,9 @@ export default function Login({ navigation }: Props) {
           {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.loginButtonText}>Log In</Text>}
         </TouchableOpacity>
 
-
         <TouchableOpacity onPress={() => navigation.navigate('Signup')}>
           <Text style={{ marginTop: 15, color: '#008000' }}>Don't have an account? Sign up</Text>
         </TouchableOpacity>
-
-  
       </View>
 
       {/* Modal for errors */}

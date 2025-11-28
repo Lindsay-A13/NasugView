@@ -249,84 +249,58 @@ export default function Home() {
           </TouchableOpacity>
         </View>
 
-        {/* ✅ Top Rated */}
-        <Text style={styles.sectionTitle}>Top Rated</Text>
-        {featuredCards.length > 0 && (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            snapToInterval={215}
-            decelerationRate="fast"
-            contentContainerStyle={{ paddingLeft: 10, paddingRight: 20 }}
-            onScroll={handleScroll}
-            scrollEventThrottle={16}
-          >
-            {featuredCards.map((item, index) => (
-              <TouchableOpacity
-                key={index}
-                style={styles.featuredCard}
-                onPress={() =>
-                navigation.navigate('BusinessDetails', {
-                  id: Number(item.id),     // ⭐ REQUIRED
-                  name: item.name,
-                  image: item.image,
-                  address: item.location,
-                  username: username ?? '',
-                })
-              }
+  <Text style={styles.sectionTitle}>Top Rated</Text>
+{featuredCards.length > 0 && (
+  <ScrollView
+    horizontal
+    showsHorizontalScrollIndicator={false}
+    snapToInterval={215}
+    decelerationRate="fast"
+    contentContainerStyle={{ paddingLeft: 10, paddingRight: 20 }}
+    onScroll={handleScroll}
+    scrollEventThrottle={16}
+  >
+    {featuredCards.map((item, index) => (
+      <View key={index} style={styles.featuredCard}>
+        <Image source={{ uri: item.image }} style={styles.featuredImage} />
+        <View style={styles.cardTextRow}>
+          <Text style={styles.featuredName}>{item.name}</Text>
+          <View style={styles.ratingRow}>
+            <Ionicons name="star" size={14} color="#FFD700" />
+            <Text style={styles.ratingText}>{item.rating}</Text>
+          </View>
+        </View>
+        <Text style={styles.featuredLocation}>{item.location || ''}</Text>
+      </View>
+    ))}
+  </ScrollView>
+)}
 
-              >
-                <Image source={{ uri: item.image }} style={styles.featuredImage} />
-                <View style={styles.cardTextRow}>
-                  <Text style={styles.featuredName}>{item.name}</Text>
-                  <View style={styles.ratingRow}>
-                    <Ionicons name="star" size={14} color="#FFD700" />
-                    <Text style={styles.ratingText}>{item.rating}</Text>
-                  </View>
-                </View>
-                <Text style={styles.featuredLocation}>{item.location || ''}</Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        )}
 
-        {/* ✅ Least Rated */}
         <Text style={styles.sectionTitle}>Check this out!</Text>
-        {leastCards.length > 0 && (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            snapToInterval={215}
-            decelerationRate="fast"
-            contentContainerStyle={{ paddingLeft: 10, paddingRight: 20 }}
-          >
-            {leastCards.map((item, index) => (
-              <TouchableOpacity
-                key={index}
-                style={styles.featuredCard}
-                onPress={() =>
-                  navigation.navigate('BusinessDetails', {
-                    id: Number(item.id),
-                    name: item.name,
-                    image: item.image,
-                    address: item.location,
-                    username: username ?? '',
-                  })
-                }
-              >
-                <Image source={{ uri: item.image }} style={styles.featuredImage} />
-                <View style={styles.cardTextRow}>
-                  <Text style={styles.featuredName}>{item.name}</Text>
-                  <View style={styles.ratingRow}>
-                    <Ionicons name="star" size={14} color="#FFD700" />
-                    <Text style={styles.ratingText}>{item.rating}</Text>
-                  </View>
-                </View>
-                <Text style={styles.featuredLocation}>{item.location || ''}</Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        )}
+{leastCards.length > 0 && (
+  <ScrollView
+    horizontal
+    showsHorizontalScrollIndicator={false}
+    snapToInterval={215}
+    decelerationRate="fast"
+    contentContainerStyle={{ paddingLeft: 10, paddingRight: 20 }}
+  >
+    {leastCards.map((item, index) => (
+      <View key={index} style={styles.featuredCard}>
+        <Image source={{ uri: item.image }} style={styles.featuredImage} />
+        <View style={styles.cardTextRow}>
+          <Text style={styles.featuredName}>{item.name}</Text>
+          <View style={styles.ratingRow}>
+            <Ionicons name="star" size={14} color="#FFD700" />
+            <Text style={styles.ratingText}>{item.rating}</Text>
+          </View>
+        </View>
+        <Text style={styles.featuredLocation}>{item.location || ''}</Text>
+      </View>
+    ))}
+  </ScrollView>
+)}
 
         {/* ✅ Reviews Section */}
         {reviews.map((review, reviewIndex) => (
