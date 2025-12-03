@@ -1,8 +1,17 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View
+} from 'react-native';
 import type { RootStackParamList } from '../navigation/StackNavigator';
 import { BASE_URL } from '../utils/api';
 
@@ -30,6 +39,7 @@ export default function Notifications() {
   const navigation = useNavigation<NavigationProp>();
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [userId, setUserId] = useState<number | null>(null);
   const [role, setRole] = useState<string | null>(null);
 
@@ -57,40 +67,68 @@ export default function Notifications() {
 
     try {
       let url = '';
+      let fetchedNotifications: NotificationItem[] = [];
+
       if (role === 'business_owner') {
         const businessId = await AsyncStorage.getItem('businessUserId');
         if (!businessId) return;
-        url = `${BASE_URL}get_business_notifications.php?business_user_id=${businessId}`;
+
+        // 1. Fetch normal business notifications
+        const resp = await fetch(`${BASE_URL}get_business_notifications.php?business_user_id=${businessId}`);
+        const raw = await resp.text();
+        if (!raw || raw.trim() === "" || raw.trim().startsWith("<")) {
+          Alert.alert("Error", "Server returned invalid response.");
+          return;
+        }
+        const json = JSON.parse(raw);
+        if (json.success === true) {
+          fetchedNotifications = (json.notifications || []).map((n: NotificationItem) => ({
+            ...n,
+            created_at: new Date(n.created_at)
+          }));
+        }
+
+        // 2. Fetch expiring products
+        const expResp = await fetch(`${BASE_URL}get_expiring_products.php?business_user_id=${businessId}`);
+        const expRaw = await expResp.text();
+        const expJson = JSON.parse(expRaw);
+        if (expJson.success === true) {
+          const expiringNotifications: NotificationItem[] = expJson.products.map((p: any, index: number) => ({
+            id: 100000 + index, // arbitrary unique id
+            business_id: Number(businessId),
+            businessname: "", // optional
+            title: "Product Expiring Soon",
+            message: `${p.productname} will expire on ${new Date(p.expiration_date).toLocaleDateString()}`,
+            is_read: 0,
+            created_at: new Date(p.expiration_date)
+          }));
+          fetchedNotifications = [...fetchedNotifications, ...expiringNotifications];
+        }
       } else {
         url = `${BASE_URL}get_notifications.php?user_id=${userId}`;
+        const resp = await fetch(url);
+        const raw = await resp.text();
+        const json = JSON.parse(raw);
+        if (json.success === true) {
+          fetchedNotifications = (json.notifications || []).map((n: NotificationItem) => ({ ...n, created_at: new Date(n.created_at) }));
+        }
       }
 
-      const response = await fetch(url);
-      const raw = await response.text();
-
-      if (!raw || raw.trim() === "" || raw.trim().startsWith("<")) {
-        Alert.alert("Error", "Server returned invalid response.");
-        return;
-      }
-
-      const json = JSON.parse(raw);
-      if (json.success === true) {
-        const sorted: NotificationItem[] = (json.notifications || [])
-          .map((n: NotificationItem) => ({ ...n, created_at: new Date(n.created_at) }))
-          .sort((a: NotificationItem, b: NotificationItem) =>
-            new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-          );
-
-        setNotifications(sorted);
-      } else {
-        Alert.alert("Warning", json.message || "Failed to fetch notifications.");
-      }
+      // Sort notifications newest first
+      fetchedNotifications.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+      setNotifications(fetchedNotifications);
     } catch (err) {
       Alert.alert("Error", "Something went wrong while fetching notifications.");
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   };
+
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    fetchNotifications();
+  }, [userId, role]);
 
   const handlePress = async (notif: NotificationItem) => {
     if (notif.is_read === 0) {
@@ -109,7 +147,6 @@ export default function Notifications() {
       }
     }
 
-    // Navigate based on role
     if (role === 'business_owner') {
       if (!notif.business_id) return;
       navigation.navigate('Review', {
@@ -188,7 +225,11 @@ export default function Notifications() {
   });
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={{ flexGrow: 1 }}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={{ flexGrow: 1 }}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+    >
       {loading ? (
         <ActivityIndicator size="large" color="#2e7d32" />
       ) : notifications.length === 0 ? (

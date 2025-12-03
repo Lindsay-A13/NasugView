@@ -1,9 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import DateTimePicker from "@react-native-community/datetimepicker";
 import { Picker } from "@react-native-picker/picker";
 import * as ImagePicker from "expo-image-picker";
 import React, { useEffect, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   FlatList,
   Image,
@@ -16,10 +18,9 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  View,
+  View
 } from "react-native";
-import { BASE_URL } from "../utils/api"; // ✅ FIXED IMPORT
-
+import { BASE_URL } from "../utils/api";
 
 interface Product {
   product_id: number;
@@ -27,12 +28,14 @@ interface Product {
   price: number;
   category: string;
   quantity: number;
+  type: string;
+  expiration_date: string | null;
 }
-
 
 export default function InventoryScreen() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [tab, setTab] = useState<"add" | "list" | "categories">("add");
 
   // Add Product fields
@@ -42,6 +45,9 @@ export default function InventoryScreen() {
   const [customCategory, setCustomCategory] = useState("");
   const [categories, setCategories] = useState<string[]>([]);
   const [image, setImage] = useState<string | null>(null);
+  const [type, setType] = useState<"food" | "non-food">("food");
+  const [expirationDate, setExpirationDate] = useState<Date | null>(null);
+  const [showDatePicker, setShowDatePicker] = useState(false);
 
   // Category tab
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
@@ -81,6 +87,8 @@ export default function InventoryScreen() {
           price: Number(p.price) || 0,
           category: p.category || "Uncategorized",
           quantity: Number(p.quantity) || 0,
+          type: p.type || "food",
+          expiration_date: p.expiration_date || null,
         }));
 
         setProducts(clean);
@@ -130,17 +138,31 @@ export default function InventoryScreen() {
       return;
     }
 
+    if (type === "food" && !expirationDate) {
+      Alert.alert("Missing expiration date", "Please select an expiration date for food items.");
+      return;
+    }
+
+    setAdding(true);
+
     const formData = new FormData();
     formData.append("business_id", businessId);
     formData.append("name", newName.trim());
     formData.append("price", newPrice);
     formData.append("category", finalCategory);
+    formData.append("type", type);
+    if (expirationDate) {
+      formData.append(
+        "expiration_date",
+        expirationDate.toISOString().split("T")[0]
+      );
+    }
 
     if (image) {
       const filename = image.split("/").pop() || "photo.jpg";
       const match = /\.(\w+)$/.exec(filename);
-      const type = match ? `image/${match[1]}` : `image/jpeg`;
-      formData.append("media[]", { uri: image, name: filename, type } as any);
+      const typeFile = match ? `image/${match[1]}` : `image/jpeg`;
+      formData.append("media[]", { uri: image, name: filename, type: typeFile } as any);
     }
 
     try {
@@ -158,12 +180,16 @@ export default function InventoryScreen() {
         setNewCategory("");
         setCustomCategory("");
         setImage(null);
+        setExpirationDate(null);
+        setType("food");
         fetchProducts(businessId);
       } else {
         Alert.alert("Error", data.message || "Failed to add product.");
       }
     } catch (err) {
       Alert.alert("Error", "Cannot connect to server.");
+    } finally {
+      setAdding(false);
     }
   };
 
@@ -190,46 +216,75 @@ export default function InventoryScreen() {
   };
 
   /** 🧮 Render Product **/
-  const renderProduct = ({ item }: { item: Product }) => (
-    <View style={styles.productCard}>
-      <View style={{ flex: 1 }}>
-        <Text style={styles.name}>{item.name}</Text>
-        <Text style={styles.meta}>
-          ₱{item.price.toFixed(2)} • {item.category}
-        </Text>
-        <Text style={styles.stock}>Stock: {item.quantity}</Text>
-      </View>
+  const renderProduct = ({ item }: { item: Product }) => {
+    const now = new Date().getTime();
+    const expDate = item.expiration_date ? new Date(item.expiration_date).getTime() : null;
+    const daysLeft = expDate ? (expDate - now) / (1000 * 3600 * 24) : null;
 
-      <View style={styles.stockControls}>
-        <TouchableOpacity
-          style={[styles.stockBtn, { backgroundColor: "#43A047" }]}
-          onPress={() => {
-            setActiveProductId(item.product_id);
-            setStockAction("add");
-            setStockAmount("1");
-            setStockModalVisible(true);
-          }}
-        >
-          <Text style={styles.stockBtnText}>+</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.stockBtn, { backgroundColor: "#E53935" }]}
-          onPress={() => {
-            if (item.quantity <= 0) {
-              Alert.alert("Notice", "No stock to remove.");
-              return;
-            }
-            setActiveProductId(item.product_id);
-            setStockAction("remove");
-            setStockAmount("1");
-            setStockModalVisible(true);
-          }}
-        >
-          <Text style={styles.stockBtnText}>-</Text>
-        </TouchableOpacity>
+    const isExpiringSoon = daysLeft !== null && daysLeft <= 7;
+    const isExpiringVerySoon = daysLeft !== null && daysLeft <= 3;
+
+    return (
+      <View
+        style={[
+          styles.productCard,
+          isExpiringSoon && { borderColor: "#E53935", borderWidth: 2 },
+        ]}
+      >
+        <View style={{ flex: 1 }}>
+          {isExpiringVerySoon && (
+            <Text style={{ color: "#B71C1C", fontWeight: "700", marginBottom: 2 }}>
+              ⚠ Expiring Soon!
+            </Text>
+          )}
+          <Text style={styles.name}>{item.name}</Text>
+          <Text style={styles.meta}>
+            ₱{item.price.toFixed(2)} • {item.category} • {item.type}
+          </Text>
+          {item.type === "food" && item.expiration_date && (
+            <Text
+              style={{
+                color: isExpiringSoon ? "#E53935" : "#666",
+                marginTop: 2,
+              }}
+            >
+              Expires: {item.expiration_date}
+            </Text>
+          )}
+          <Text style={styles.stock}>Stock: {item.quantity}</Text>
+        </View>
+
+        <View style={styles.stockControls}>
+          <TouchableOpacity
+            style={[styles.stockBtn, { backgroundColor: "#43A047" }]}
+            onPress={() => {
+              setActiveProductId(item.product_id);
+              setStockAction("add");
+              setStockAmount("1");
+              setStockModalVisible(true);
+            }}
+          >
+            <Text style={styles.stockBtnText}>+</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.stockBtn, { backgroundColor: "#E53935" }]}
+            onPress={() => {
+              if (item.quantity <= 0) {
+                Alert.alert("Notice", "No stock to remove.");
+                return;
+              }
+              setActiveProductId(item.product_id);
+              setStockAction("remove");
+              setStockAmount("1");
+              setStockModalVisible(true);
+            }}
+          >
+            <Text style={styles.stockBtnText}>-</Text>
+          </TouchableOpacity>
+        </View>
       </View>
-    </View>
-  );
+    );
+  };
 
   /** 🧭 Category Grid **/
   const renderCategoryGrid = () => {
@@ -293,9 +348,7 @@ export default function InventoryScreen() {
             size={20}
             color={tab === "add" ? "#2E7D32" : "#666"}
           />
-          <Text style={tab === "add" ? styles.activeText : styles.tabText}>
-            Add
-          </Text>
+          <Text style={tab === "add" ? styles.activeText : styles.tabText}>Add</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -307,9 +360,7 @@ export default function InventoryScreen() {
             size={20}
             color={tab === "list" ? "#2E7D32" : "#666"}
           />
-          <Text style={tab === "list" ? styles.activeText : styles.tabText}>
-            List
-          </Text>
+          <Text style={tab === "list" ? styles.activeText : styles.tabText}>List</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -321,11 +372,7 @@ export default function InventoryScreen() {
             size={20}
             color={tab === "categories" ? "#2E7D32" : "#666"}
           />
-          <Text
-            style={tab === "categories" ? styles.activeText : styles.tabText}
-          >
-            Categories
-          </Text>
+          <Text style={tab === "categories" ? styles.activeText : styles.tabText}>Categories</Text>
         </TouchableOpacity>
       </View>
 
@@ -365,6 +412,39 @@ export default function InventoryScreen() {
               onChangeText={(t) => setNewPrice(t.replace(/[^0-9.]/g, ""))}
             />
 
+            {/* Type Picker */}
+            <View style={styles.pickerContainer}>
+              <Picker selectedValue={type} onValueChange={(v) => setType(v)}>
+                <Picker.Item label="Food" value="food" />
+                <Picker.Item label="Non-Food" value="non-food" />
+              </Picker>
+            </View>
+
+            {/* Expiration Date Picker */}
+            {type === "food" && (
+              <TouchableOpacity
+                style={styles.imagePicker}
+                onPress={() => setShowDatePicker(true)}
+              >
+                <Ionicons name="calendar-outline" size={20} color="#2E7D32" />
+                <Text style={{ color: "#2E7D32", marginLeft: 6 }}>
+                  {expirationDate ? expirationDate.toDateString() : "Select Expiration Date"}
+                </Text>
+              </TouchableOpacity>
+            )}
+            {showDatePicker && (
+              <DateTimePicker
+                value={expirationDate || new Date()}
+                mode="date"
+                display="default"
+                minimumDate={new Date()}
+                onChange={(event, selectedDate) => {
+                  setShowDatePicker(false);
+                  if (selectedDate) setExpirationDate(selectedDate);
+                }}
+              />
+            )}
+
             <View style={styles.pickerContainer}>
               <Picker
                 selectedValue={newCategory}
@@ -395,13 +475,25 @@ export default function InventoryScreen() {
             {image && (
               <Image
                 source={{ uri: image }}
-                style={{ width: 120, height: 120, marginTop: 10, borderRadius: 10, alignSelf: "center" }}
+                style={{
+                  width: 120,
+                  height: 120,
+                  marginTop: 10,
+                  borderRadius: 10,
+                  alignSelf: "center",
+                }}
               />
             )}
 
-            <TouchableOpacity style={styles.addBtn} onPress={addProduct}>
-              <Ionicons name="checkmark-circle-outline" size={20} color="#fff" />
-              <Text style={styles.addBtnText}>Add Product</Text>
+            <TouchableOpacity style={styles.addBtn} onPress={addProduct} disabled={adding}>
+              {adding ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <>
+                  <Ionicons name="checkmark-circle-outline" size={20} color="#fff" />
+                  <Text style={styles.addBtnText}>Add Product</Text>
+                </>
+              )}
             </TouchableOpacity>
           </ScrollView>
         </KeyboardAvoidingView>
@@ -448,13 +540,13 @@ export default function InventoryScreen() {
                   }
                 }}
               >
-                <Text style={{ color: "#fff", fontWeight: "700" }}>Confirm</Text>
+                <Text style={{ color: "#fff" }}>Confirm</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.modalBtn, { backgroundColor: "#E53935" }]}
                 onPress={() => setStockModalVisible(false)}
               >
-                <Text style={{ color: "#fff", fontWeight: "700" }}>Cancel</Text>
+                <Text style={{ color: "#fff" }}>Cancel</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -465,45 +557,33 @@ export default function InventoryScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#f9f9f9" },
-  tabBar: { flexDirection: "row", backgroundColor: "#fff", borderBottomWidth: 1, borderBottomColor: "#ddd", justifyContent: "space-around" },
-  tab: { flex: 1, paddingVertical: 10, alignItems: "center" },
-  tabText: { color: "#666", fontWeight: "600", marginTop: 3 },
-  activeTab: { borderBottomWidth: 3, borderBottomColor: "#2E7D32" },
-  activeText: { color: "#2E7D32", fontWeight: "700", marginTop: 3 },
-  productCard: { flexDirection: "row", alignItems: "center", padding: 12, backgroundColor: "#fff", marginBottom: 8, borderRadius: 8 },
-  name: { fontWeight: "700", fontSize: 16 },
-  meta: { color: "#666", marginTop: 4 },
-  stock: { color: "#333", fontSize: 14, marginTop: 4 },
-  stockControls: { flexDirection: "row", alignItems: "center" },
-  stockBtn: { 
-  width: 48,          // make button square
-  height: 48,         // make button square
-  justifyContent: "center", 
-  alignItems: "center", 
-  borderRadius: 12,   // rounded corners
-  marginLeft: 6, 
-},
-stockBtnText: { 
-  color: "#fff", 
-  fontWeight: "700",  // bolder text
-  fontSize: 20,       // bigger text
-},
+  tabBar: { flexDirection: "row", justifyContent: "space-around", paddingVertical: 10, backgroundColor: "#eee" },
+  tab: { alignItems: "center" },
+  activeTab: { borderBottomWidth: 2, borderBottomColor: "#2E7D32" },
+  tabText: { fontSize: 12, color: "#666" },
+  activeText: { fontSize: 12, color: "#2E7D32", fontWeight: "700" },
   form: { padding: 16 },
-  formTitle: { fontWeight: "700", fontSize: 18, marginBottom: 12, color: "#2E7D32", textAlign: "center" },
-  input: { borderWidth: 1, borderColor: "#ddd", borderRadius: 8, padding: 10, marginBottom: 10, backgroundColor: "#fff" },
-  pickerContainer: { borderWidth: 1, borderColor: "#ddd", borderRadius: 8, marginBottom: 8, backgroundColor: "#fff" },
-  imagePicker: { flexDirection: "row", alignItems: "center", padding: 10, borderRadius: 8, borderWidth: 1, borderColor: "#2E7D32", justifyContent: "center", backgroundColor: "#E8F5E9", marginTop: 8 },
-  addBtn: { backgroundColor: "#2E7D32", flexDirection: "row", justifyContent: "center", alignItems: "center", padding: 12, borderRadius: 8, marginTop: 12, gap: 6 },
-  addBtnText: { color: "#fff", fontWeight: "700" },
-  categoryCard: { flex: 1, backgroundColor: "#fff", padding: 12, margin: 6, borderRadius: 8, alignItems: "center" },
-  catName: { fontWeight: "700", fontSize: 16, marginTop: 6 },
-  catCount: { color: "#666", marginTop: 4 },
+  formTitle: { fontSize: 18, fontWeight: "700", marginBottom: 12 },
+  input: { borderWidth: 1, borderColor: "#ccc", borderRadius: 6, padding: 10, marginBottom: 12 },
+  pickerContainer: { borderWidth: 1, borderColor: "#ccc", borderRadius: 6, marginBottom: 12 },
+  imagePicker: { flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: "#2E7D32", borderRadius: 6, padding: 10, marginBottom: 12 },
+  addBtn: { backgroundColor: "#2E7D32", flexDirection: "row", justifyContent: "center", alignItems: "center", padding: 12, borderRadius: 8 },
+  addBtnText: { color: "#fff", marginLeft: 6 },
+  productCard: { flexDirection: "row", backgroundColor: "#fff", borderRadius: 8, padding: 12, marginBottom: 10, alignItems: "center", borderWidth: 1, borderColor: "#ccc" },
+  name: { fontWeight: "700", fontSize: 16 },
+  meta: { color: "#666", fontSize: 12, marginBottom: 4 },
+  stock: { fontSize: 12 },
+  stockControls: { flexDirection: "row" },
+  stockBtn: { width: 30, height: 30, borderRadius: 4, justifyContent: "center", alignItems: "center", marginLeft: 4 },
+  stockBtnText: { color: "#fff", fontWeight: "700", fontSize: 16 },
+  categoryCard: { flex: 1, padding: 12, margin: 6, borderRadius: 8, backgroundColor: "#C8E6C9", alignItems: "center" },
+  catName: { fontWeight: "700", marginTop: 6 },
+  catCount: { color: "#2E7D32", marginTop: 2 },
   categoryHeader: { flexDirection: "row", alignItems: "center", padding: 12 },
-  categoryTitle: { fontWeight: "700", fontSize: 18, marginLeft: 8 },
+  categoryTitle: { fontSize: 18, fontWeight: "700", marginLeft: 8 },
   modalOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "center", alignItems: "center" },
-  modalContent: { backgroundColor: "#fff", borderRadius: 12, padding: 20, width: "80%" },
-  modalInput: { borderWidth: 1, borderColor: "#ddd", borderRadius: 8, padding: 10, marginBottom: 12 },
-  modalBtn: { flex: 1, padding: 10, borderRadius: 6, alignItems: "center", marginHorizontal: 4 },
+  modalContent: { backgroundColor: "#fff", borderRadius: 8, padding: 20, width: "80%" },
+  modalInput: { borderWidth: 1, borderColor: "#ccc", borderRadius: 6, padding: 10 },
+  modalBtn: { flex: 1, padding: 10, marginHorizontal: 4, alignItems: "center", borderRadius: 6 },
 });
 
