@@ -463,8 +463,8 @@ export default function Signup() {
           </TouchableOpacity>
 
           <Text style={styles.noteText}>
-            * Admin will review your uploaded permit.{"\n"}
-            * If the QR code matches required format, it will be auto-verified.
+            {/* * Admin will review your uploaded permit.{"\n"}
+            * If the QR code matches required format, it will be auto-verified. */}
           </Text>
         </View>
       )}
