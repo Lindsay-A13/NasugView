@@ -45,8 +45,8 @@ const OrdersScreen = () => {
   const [comment, setComment] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
 
-  // ⭐ List of product_ids already reviewed by this user
-  const [reviewedProductIds, setReviewedProductIds] = useState<string[]>([]);
+  // ✅ List of order_ids already reviewed by this user
+  const [reviewedOrderIds, setReviewedOrderIds] = useState<string[]>([]);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -70,27 +70,27 @@ const OrdersScreen = () => {
 
         setUserId(storedUserId);
 
-        // 1) Fetch reviewed product ids
+        // 1) Fetch reviewed order_ids (NOT product_ids anymore)
         try {
           const reviewedRes = await fetch(
-            `${BASE_URL}/get_user_product_reviews.php?user_id=${storedUserId}`
+            `${BASE_URL}/get_user_order_reviews.php?user_id=${storedUserId}`
           );
           const reviewedText = await reviewedRes.text();
           let reviewedData;
           try {
             reviewedData = JSON.parse(reviewedText);
           } catch (e) {
-            console.error('Invalid JSON from get_user_product_reviews:', reviewedText);
+            console.error('Invalid JSON from get_user_order_reviews:', reviewedText);
           }
 
-          if (reviewedData?.success && Array.isArray(reviewedData.product_ids)) {
-            const idsAsString = reviewedData.product_ids.map((id: number | string) =>
+          if (reviewedData?.success && Array.isArray(reviewedData.order_ids)) {
+            const idsAsString = reviewedData.order_ids.map((id: number | string) =>
               String(id)
             );
-            setReviewedProductIds(idsAsString);
+            setReviewedOrderIds(idsAsString);
           }
         } catch (e) {
-          console.error('Error fetching reviewed product ids:', e);
+          console.error('Error fetching reviewed order ids:', e);
         }
 
         // 2) Fetch orders
@@ -163,6 +163,7 @@ const OrdersScreen = () => {
     const payload = {
       user_id: userId,
       product_id: selectedOrder.product_id,
+      order_id: selectedOrder.order_id, // ✅ link review to this specific order row
       rating,
       comment,
     };
@@ -190,14 +191,11 @@ const OrdersScreen = () => {
       if (data.success) {
         alert('Thank you! Your review was submitted.');
 
-        // ✅ Mark product as reviewed in state
-        if (selectedOrder.product_id) {
-          setReviewedProductIds((prev) => {
-            const idStr = String(selectedOrder.product_id);
-            if (prev.includes(idStr)) return prev;
-            return [...prev, idStr];
-          });
-        }
+        // ✅ Mark THIS ORDER as reviewed (not all with same product)
+        const idStr = String(selectedOrder.order_id);
+        setReviewedOrderIds((prev) =>
+          prev.includes(idStr) ? prev : [...prev, idStr]
+        );
 
         setReviewModalVisible(false);
       } else {
@@ -217,8 +215,8 @@ const OrdersScreen = () => {
 
   const renderProduct = (item: Order) => {
     const isConfirmed = item.status?.toLowerCase() === 'confirmed';
-    const productIdStr = String(item.product_id);
-    const alreadyReviewed = reviewedProductIds.includes(productIdStr);
+    const orderIdStr = String(item.order_id);
+    const alreadyReviewed = reviewedOrderIds.includes(orderIdStr);
 
     return (
       <View key={item.order_id} style={styles.card}>
@@ -241,11 +239,12 @@ const OrdersScreen = () => {
             {item.status}
           </Text>
 
+          {/* If order is confirmed AND already reviewed */}
           {isConfirmed && alreadyReviewed && (
             <Text style={styles.reviewedLabel}>Reviewed ✓</Text>
           )}
 
-          {/* ✅ Submit Review only when Confirmed AND not yet reviewed */}
+          {/* Show submit button only if Confirmed AND not yet reviewed */}
           {isConfirmed && !alreadyReviewed && (
             <TouchableOpacity
               style={styles.reviewButton}
