@@ -313,31 +313,33 @@ export default function Marketplace() {
   // ---------------------------
   // PRODUCT CARD
   // ---------------------------
-  const renderProductCard = ({ item }: { item: Product }) => (
-    <TouchableOpacity
-      style={styles.productCard}
-      activeOpacity={0.8}
-      onPress={() =>
-        navigation.navigate('ProductDetails', {
-          product_id: item.product_id,
-          name: item.name,
-          price: item.price,
-          category: item.category,
-          media: item.media,
-          username,
-        })
-      }
-    >
-      {item.media?.length ? (
-        <Image source={{ uri: item.media[0] }} style={styles.productImage} />
-      ) : (
-        <View style={[styles.productImage, { backgroundColor: '#ddd' }]} />
-      )}
+const renderProductCard = ({ item }: { item: Product }) => (
+  <TouchableOpacity
+    style={styles.marketProductCard}
+    activeOpacity={0.8}
+    onPress={() =>
+      navigation.navigate("ProductDetails", {
+        product_id: item.product_id,
+        name: item.name,
+        price: item.price,
+        category: item.category,
+        media: item.media,
+        username,
+      })
+    }
+  >
+    {item.media?.length ? (
+      <Image source={{ uri: item.media[0] }} style={styles.marketProductImage} />
+    ) : (
+      <View style={[styles.marketProductImage, { backgroundColor: "#ddd" }]} />
+    )}
 
-      <Text numberOfLines={1} style={styles.productName}>{item.name}</Text>
-      <Text style={styles.productPrice}>₱{item.price}</Text>
-    </TouchableOpacity>
-  );
+    <View style={{ padding: 10 }}>
+      <Text numberOfLines={1} style={styles.marketProductName}>{item.name}</Text>
+      <Text style={styles.marketProductPrice}>₱{item.price}</Text>
+    </View>
+  </TouchableOpacity>
+);
 
   // ---------------------------
   // BUSINESS CARD
@@ -583,40 +585,40 @@ const styles = StyleSheet.create({
     paddingHorizontal: 15,
     color: '#004225',
   },
+// PRODUCT CARDS MATCHING BUSINESS STYLE
+marketProductCard: {
+  flex: 1,
+  margin: 6,
+  backgroundColor: "#f9f9f9",
+  borderRadius: 10,
+  overflow: "hidden",
+  elevation: 2,
+  borderWidth: 1,
+  borderColor: "#eee",
+  width: "48%",
+},
 
-  // PRODUCT GRID
-  productCard: {
-    backgroundColor: '#F3F8F2',
-    borderRadius: 10,
-    paddingBottom: 10,
-    width: '48%',
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#dde5dd',
-  },
+marketProductImage: {
+  width: "100%",
+  height: 200, // same height as business card image
+  borderTopLeftRadius: 10,
+  borderTopRightRadius: 10,
+  resizeMode: "cover",
+},
 
-  productImage: {
-    width: '100%',
-    height: 140,
-    borderTopLeftRadius: 10,
-    borderTopRightRadius: 10,
-  },
+marketProductName: {
+  fontSize: 14,
+  fontWeight: "bold",
+  color: "#000",
+  marginBottom: 4,
+},
 
-  productName: {
-    fontSize: 14,
-    fontWeight: 'bold',
-    color: '#004225',
-    paddingHorizontal: 8,
-    marginTop: 6,
-  },
+marketProductPrice: {
+  fontSize: 14,
+  color: "#004225",
+  fontWeight: "bold",
+},
 
-  productPrice: {
-    fontSize: 14,
-    color: '#004225',
-    fontWeight: 'bold',
-    paddingHorizontal: 8,
-    marginTop: 4,
-  },
 
   // BUSINESS CARDS
   card: {

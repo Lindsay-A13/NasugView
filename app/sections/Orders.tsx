@@ -45,12 +45,15 @@ const OrdersScreen = () => {
   const [comment, setComment] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
 
+  // ⭐ List of product_ids already reviewed by this user
+  const [reviewedProductIds, setReviewedProductIds] = useState<string[]>([]);
+
   useEffect(() => {
-    const fetchOrders = async () => {
+    const fetchData = async () => {
       try {
         let storedUserId = await AsyncStorage.getItem('userId');
 
-        // 🔥 Fallback for "user" object (your app saves this on login)
+        // Fallback: try "user"
         if (!storedUserId) {
           const userData = await AsyncStorage.getItem('user');
           if (userData) {
@@ -60,20 +63,44 @@ const OrdersScreen = () => {
         }
 
         if (!storedUserId) {
-          console.log('❌ STILL NO USER ID FOUND');
+          console.log('❌ No user ID found (userId or user)');
           setLoading(false);
           return;
         }
 
-        console.log("🟩 USER ID:", storedUserId);
         setUserId(storedUserId);
 
-        const response = await fetch(`${BASE_URL}/load_orders.php?user_id=${storedUserId}`);
+        // 1) Fetch reviewed product ids
+        try {
+          const reviewedRes = await fetch(
+            `${BASE_URL}/get_user_product_reviews.php?user_id=${storedUserId}`
+          );
+          const reviewedText = await reviewedRes.text();
+          let reviewedData;
+          try {
+            reviewedData = JSON.parse(reviewedText);
+          } catch (e) {
+            console.error('Invalid JSON from get_user_product_reviews:', reviewedText);
+          }
+
+          if (reviewedData?.success && Array.isArray(reviewedData.product_ids)) {
+            const idsAsString = reviewedData.product_ids.map((id: number | string) =>
+              String(id)
+            );
+            setReviewedProductIds(idsAsString);
+          }
+        } catch (e) {
+          console.error('Error fetching reviewed product ids:', e);
+        }
+
+        // 2) Fetch orders
+        const response = await fetch(
+          `${BASE_URL}/load_orders.php?user_id=${storedUserId}`
+        );
         const data = await response.json();
 
         if (data.success) {
           const grouped: Record<string, Order[]> = {};
-
           data.orders.forEach((order: Order) => {
             if (!grouped[order.reference_code]) {
               grouped[order.reference_code] = [];
@@ -97,7 +124,7 @@ const OrdersScreen = () => {
       }
     };
 
-    fetchOrders();
+    fetchData();
   }, []);
 
   const toggleExpand = (refCode: string) => {
@@ -108,13 +135,10 @@ const OrdersScreen = () => {
   };
 
   const openReviewModal = (order: Order) => {
-    console.log("🟧 Review Modal — ORDER:", order);
-
     if (!userId) {
       alert('Login required to submit a review.');
       return;
     }
-
     setSelectedOrder(order);
     setRating(0);
     setComment('');
@@ -143,8 +167,6 @@ const OrdersScreen = () => {
       comment,
     };
 
-    console.log("📨 SENDING REVIEW:", payload);
-
     try {
       setSubmittingReview(true);
 
@@ -155,26 +177,35 @@ const OrdersScreen = () => {
       });
 
       const text = await res.text();
-      console.log("🟦 RAW RESPONSE:", text);
 
       let data;
       try {
         data = JSON.parse(text);
       } catch (e) {
-        console.error("❌ Invalid JSON:", text);
-        alert("Server returned invalid response.");
+        console.error('Invalid JSON from add_product_review:', text);
+        alert('Server error. Please try again.');
         return;
       }
 
       if (data.success) {
-        alert("Review submitted!");
+        alert('Thank you! Your review was submitted.');
+
+        // ✅ Mark product as reviewed in state
+        if (selectedOrder.product_id) {
+          setReviewedProductIds((prev) => {
+            const idStr = String(selectedOrder.product_id);
+            if (prev.includes(idStr)) return prev;
+            return [...prev, idStr];
+          });
+        }
+
         setReviewModalVisible(false);
       } else {
-        alert(data.message || "Unable to submit review.");
+        alert(data.message || 'Unable to submit review.');
       }
     } catch (e) {
-      console.error("❌ Review Submit Error:", e);
-      alert("Something went wrong.");
+      console.error('Submit review error:', e);
+      alert('Something went wrong.');
     } finally {
       setSubmittingReview(false);
     }
@@ -185,7 +216,9 @@ const OrdersScreen = () => {
   );
 
   const renderProduct = (item: Order) => {
-    const isConfirmed = item.status?.toLowerCase() === "confirmed";
+    const isConfirmed = item.status?.toLowerCase() === 'confirmed';
+    const productIdStr = String(item.product_id);
+    const alreadyReviewed = reviewedProductIds.includes(productIdStr);
 
     return (
       <View key={item.order_id} style={styles.card}>
@@ -196,7 +229,7 @@ const OrdersScreen = () => {
             resizeMode="cover"
           />
         ) : (
-          <View style={[styles.image, { backgroundColor: "#ddd" }]} />
+          <View style={[styles.image, { backgroundColor: '#ddd' }]} />
         )}
 
         <View style={styles.details}>
@@ -204,12 +237,16 @@ const OrdersScreen = () => {
           <Text style={styles.price}>₱{item.product_price}</Text>
           <Text style={styles.quantity}>Quantity: {item.quantity}</Text>
           <Text style={styles.total}>Total: ₱{item.total_price}</Text>
-          <Text style={[styles.status, isConfirmed && { color: "green" }]}>
+          <Text style={[styles.status, isConfirmed && { color: 'green' }]}>
             {item.status}
           </Text>
 
-          {/* Only show Submit Review when Confirmed */}
-          {isConfirmed && (
+          {isConfirmed && alreadyReviewed && (
+            <Text style={styles.reviewedLabel}>Reviewed ✓</Text>
+          )}
+
+          {/* ✅ Submit Review only when Confirmed AND not yet reviewed */}
+          {isConfirmed && !alreadyReviewed && (
             <TouchableOpacity
               style={styles.reviewButton}
               onPress={() => openReviewModal(item)}
@@ -228,7 +265,9 @@ const OrdersScreen = () => {
 
     return (
       <View style={{ marginBottom: 20 }}>
-        <Text style={styles.referenceCode}>Reference: {item.reference_code}</Text>
+        <Text style={styles.referenceCode}>
+          Reference: {item.reference_code}
+        </Text>
 
         {isExpanded
           ? item.orders.map(renderProduct)
@@ -256,7 +295,9 @@ const OrdersScreen = () => {
   if (groupedOrders.length === 0) {
     return (
       <View style={styles.center}>
-        <Text style={{ fontSize: 16, color: "#555" }}>You have no orders yet.</Text>
+        <Text style={{ fontSize: 16, color: '#555' }}>
+          You have no orders yet.
+        </Text>
       </View>
     );
   }
@@ -269,9 +310,12 @@ const OrdersScreen = () => {
           <View style={styles.modalBox}>
             <Text style={styles.modalTitle}>Submit Review</Text>
             {selectedOrder && (
-              <Text style={styles.modalProductName}>{selectedOrder.product_name}</Text>
+              <Text style={styles.modalProductName}>
+                {selectedOrder.product_name}
+              </Text>
             )}
 
+            {/* Rating stars */}
             <View style={styles.starRow}>
               {[1, 2, 3, 4, 5].map((i) => (
                 <TouchableOpacity key={i} onPress={() => setRating(i)}>
@@ -321,8 +365,18 @@ const OrdersScreen = () => {
 };
 
 const styles = StyleSheet.create({
-  referenceCode: { fontWeight: 'bold', fontSize: 16, marginBottom: 10, color: '#333' },
-  viewMore: { color: 'green', fontWeight: 'bold', marginTop: 5, marginLeft: 10 },
+  referenceCode: {
+    fontWeight: 'bold',
+    fontSize: 16,
+    marginBottom: 10,
+    color: '#333',
+  },
+  viewMore: {
+    color: 'green',
+    fontWeight: 'bold',
+    marginTop: 5,
+    marginLeft: 10,
+  },
   card: {
     flexDirection: 'row',
     backgroundColor: '#fff',
@@ -331,14 +385,35 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     elevation: 2,
   },
-  image: { width: 100, height: 100 },
-  details: { flex: 1, padding: 10 },
-  name: { fontWeight: 'bold', fontSize: 16 },
-  price: { color: '#333', marginTop: 5 },
-  quantity: { color: '#666', marginTop: 3 },
-  total: { color: '#000', fontWeight: 'bold', marginTop: 5 },
-  status: { color: 'red', marginTop: 3 },
-
+  image: {
+    width: 100,
+    height: 100,
+  },
+  details: {
+    flex: 1,
+    padding: 10,
+  },
+  name: {
+    fontWeight: 'bold',
+    fontSize: 16,
+  },
+  price: {
+    color: '#333',
+    marginTop: 5,
+  },
+  quantity: {
+    color: '#666',
+    marginTop: 3,
+  },
+  total: {
+    color: '#000',
+    fontWeight: 'bold',
+    marginTop: 5,
+  },
+  status: {
+    color: 'red',
+    marginTop: 3,
+  },
   reviewButton: {
     marginTop: 8,
     alignSelf: 'flex-start',
@@ -352,8 +427,17 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     fontSize: 13,
   },
-
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  reviewedLabel: {
+    marginTop: 8,
+    fontSize: 13,
+    fontWeight: 'bold',
+    color: 'green',
+  },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 
   // Modal styles
   modalOverlay: {
@@ -379,16 +463,21 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#555',
   },
-
   starRow: {
     flexDirection: 'row',
     justifyContent: 'center',
     marginVertical: 10,
   },
-
-  starFilled: { fontSize: 26, color: '#f1c40f', marginHorizontal: 2 },
-  starEmpty: { fontSize: 26, color: '#ccc', marginHorizontal: 2 },
-
+  starFilled: {
+    fontSize: 26,
+    color: '#f1c40f',
+    marginHorizontal: 2,
+  },
+  starEmpty: {
+    fontSize: 26,
+    color: '#ccc',
+    marginHorizontal: 2,
+  },
   modalInput: {
     borderWidth: 1,
     borderColor: '#ccc',
@@ -398,17 +487,23 @@ const styles = StyleSheet.create({
     textAlignVertical: 'top',
     marginBottom: 10,
   },
-
   modalSubmit: {
     backgroundColor: '#27ae60',
     paddingVertical: 10,
     borderRadius: 8,
     alignItems: 'center',
   },
-  modalSubmitText: { color: '#fff', fontWeight: 'bold' },
-
-  modalCancel: { marginTop: 8, alignItems: 'center' },
-  modalCancelText: { color: '#777' },
+  modalSubmitText: {
+    color: '#fff',
+    fontWeight: 'bold',
+  },
+  modalCancel: {
+    marginTop: 8,
+    alignItems: 'center',
+  },
+  modalCancelText: {
+    color: '#777',
+  },
 });
 
 export default OrdersScreen;
