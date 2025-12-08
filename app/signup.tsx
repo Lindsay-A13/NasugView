@@ -56,17 +56,14 @@ export default function Signup() {
 
   const [address, setAddress] = useState("");
 
-  // Fetch business lines when Business Owner is selected
+  // Fetch business lines for Business Owner
   useEffect(() => {
     if (roleValue === "business_owner") {
       fetch(`${BASE_URL}get_business_lines.php`)
         .then((res) => res.json())
         .then((data) => {
-          if (data.success) {
-            setBusinessLineItems(data.data);
-          } else {
-            Alert.alert("Error", data.message || "Failed to load business lines.");
-          }
+          if (data.success) setBusinessLineItems(data.data);
+          else Alert.alert("Error", data.message || "Failed to load business lines.");
         })
         .catch(() => Alert.alert("Error", "Could not fetch business lines."));
     }
@@ -89,10 +86,7 @@ export default function Signup() {
         type: ["application/pdf", "image/*"],
         copyToCacheDirectory: true,
       });
-
-      if (!result.canceled) {
-        setBusinessPermit(result.assets[0]);
-      }
+      if (!result.canceled) setBusinessPermit(result.assets[0]);
     } catch {
       Alert.alert("Error", "Failed to pick business permit.");
     }
@@ -100,34 +94,21 @@ export default function Signup() {
 
   const onDateChange = (event: any, selectedDate?: Date) => {
     setShowDatePicker(Platform.OS === "ios");
-
     if (selectedDate) {
       setBirthday(selectedDate);
       const today = new Date();
-
       let calcAge = today.getFullYear() - selectedDate.getFullYear();
       const m = today.getMonth() - selectedDate.getMonth();
-
-      if (m < 0 || (m === 0 && today.getDate() < selectedDate.getDate())) {
-        calcAge--;
-      }
-
+      if (m < 0 || (m === 0 && today.getDate() < selectedDate.getDate())) calcAge--;
       setAge(calcAge);
     }
   };
 
   const handleSignup = async () => {
-    if (
-      !fname ||
-      !lname ||
-      !email ||
-      !username ||
-      !password ||
-      !confirmPassword ||
-      !genderValue ||
-      !birthday ||
-      !address
-    ) {
+    // =========================
+    // VALIDATION
+    // =========================
+    if (!fname || !lname || !email || !username || !password || !confirmPassword || !genderValue || !birthday || !address) {
       Alert.alert("Error", "Please fill in all fields.");
       return;
     }
@@ -137,15 +118,7 @@ export default function Signup() {
       return;
     }
 
-    if (
-      !(
-        passwordChecks.length &&
-        passwordChecks.uppercase &&
-        passwordChecks.lowercase &&
-        passwordChecks.number &&
-        passwordChecks.special
-      )
-    ) {
+    if (!(passwordChecks.length && passwordChecks.uppercase && passwordChecks.lowercase && passwordChecks.number && passwordChecks.special)) {
       Alert.alert("Weak Password", "Password must meet all requirements.");
       return;
     }
@@ -155,19 +128,16 @@ export default function Signup() {
       return;
     }
 
-    if (
-      roleValue === "business_owner" &&
-      (!businessPermit || !businessLineValue)
-    ) {
-      Alert.alert(
-        "Error",
-        "Business Owners must upload a permit and select a business line."
-      );
+    if (roleValue === "business_owner" && (!businessPermit || !businessLineValue)) {
+      Alert.alert("Error", "Business Owners must upload a permit and select a business line.");
       return;
     }
 
     setIsLoading(true);
 
+    // =========================
+    // SIGNUP FORM
+    // =========================
     const formData = new FormData();
     formData.append("fname", fname);
     formData.append("lname", lname);
@@ -190,51 +160,50 @@ export default function Signup() {
     }
 
     try {
-      const res = await fetch(`${BASE_URL}signup.php`, {
-        method: "POST",
-        body: formData,
-      });
-
+      const res = await fetch(`${BASE_URL}signup.php`, { method: "POST", body: formData });
       const raw = await res.text();
-      console.log("Signup raw response:", raw);
-
       let result: any = null;
       try {
         result = JSON.parse(raw);
-      } catch (e) {
+      } catch {
         setIsLoading(false);
-        Alert.alert(
-          "Error",
-          "Server returned an invalid response.\n\nOpen console to see details."
-        );
+        Alert.alert("Error", "Server returned invalid response. Check console.");
+        console.log("Raw signup response:", raw);
         return;
       }
 
-      setIsLoading(false);
-
       if (!result.success) {
+        setIsLoading(false);
         Alert.alert("Error", result.message || "Signup failed.");
         return;
       }
 
-      if (roleValue === "business_owner") {
-        const status = result.permit_status ?? "pending";
-        let message = "Signup successful!";
+      // =========================
+      // AUTO-LOGIN
+      // =========================
+      const loginRes = await fetch(`${BASE_URL}login.php`, {
+        method: "POST",
+        body: JSON.stringify({ username, password }),
+        headers: { "Content-Type": "application/json" },
+      });
 
-        if (status === "auto_verified") {
-          message =
-            "Signup successful!\nYour business permit QR was auto-verified.";
-        } else {
-          message =
-            "Signup successful!\nYour business permit is pending manual review.";
-        }
+      const loginData = await loginRes.json();
+      setIsLoading(false);
 
-        Alert.alert("Success", message);
-      } else {
-        Alert.alert("Success", "Signup successful! You can now log in.");
+      if (!loginData.success) {
+        Alert.alert("Login Failed", loginData.message || "Could not login automatically.");
+        return;
       }
 
-      navigation.navigate("Login");
+      // =========================
+      // NAVIGATE TO TABS
+      // =========================
+      navigation.navigate("Tabs", {
+        username: loginData.user.username,
+        profileImage: loginData.user.image,
+        coverImage: loginData.user.cover,
+      });
+
     } catch (err) {
       console.log("Signup error:", err);
       setIsLoading(false);
@@ -243,204 +212,80 @@ export default function Signup() {
   };
 
   return (
-    <KeyboardAwareScrollView
-      contentContainerStyle={styles.container}
-      keyboardShouldPersistTaps="handled"
-      extraScrollHeight={50}
-      enableOnAndroid
-    >
+    <KeyboardAwareScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled" extraScrollHeight={50} enableOnAndroid>
       <Text style={styles.header}>Create an Account</Text>
 
-      {/* First & Last Name */}
+      {/* Name Inputs */}
       <View style={styles.inputWrapper}>
-        <TextInput
-          placeholder="First Name"
-          placeholderTextColor="#888"
-          style={styles.input}
-          value={fname}
-          onChangeText={setFname}
-        />
+        <TextInput placeholder="First Name" style={styles.input} value={fname} onChangeText={setFname} />
       </View>
       <View style={styles.inputWrapper}>
-        <TextInput
-          placeholder="Last Name"
-          placeholderTextColor="#888"
-          style={styles.input}
-          value={lname}
-          onChangeText={setLname}
-        />
+        <TextInput placeholder="Last Name" style={styles.input} value={lname} onChangeText={setLname} />
       </View>
 
       {/* Role */}
       <View style={styles.inputWrapper}>
-        <DropDownPicker
-          open={roleOpen}
-          value={roleValue}
-          items={roleItems}
-          setOpen={setRoleOpen}
-          setValue={setRoleValue}
-          setItems={setRoleItems}
-          style={styles.dropdown}
-          placeholder="Select Role"
-          dropDownContainerStyle={{ borderColor: "#ccc" }}
-          listMode="SCROLLVIEW"
-          zIndex={3000}
-          zIndexInverse={1000}
-        />
+        <DropDownPicker open={roleOpen} value={roleValue} items={roleItems} setOpen={setRoleOpen} setValue={setRoleValue} setItems={setRoleItems} style={styles.dropdown} placeholder="Select Role" dropDownContainerStyle={{ borderColor: "#ccc" }} listMode="SCROLLVIEW" zIndex={3000} zIndexInverse={1000} />
       </View>
 
       {/* Gender */}
       <View style={styles.inputWrapper}>
-        <DropDownPicker
-          open={genderOpen}
-          value={genderValue}
-          items={genderItems}
-          setOpen={setGenderOpen}
-          setValue={setGenderValue}
-          setItems={setGenderItems}
-          style={styles.dropdown}
-          placeholder="Select Gender"
-          dropDownContainerStyle={{ borderColor: "#ccc" }}
-          listMode="SCROLLVIEW"
-          zIndex={2000}
-          zIndexInverse={2000}
-        />
+        <DropDownPicker open={genderOpen} value={genderValue} items={genderItems} setOpen={setGenderOpen} setValue={setGenderValue} setItems={setGenderItems} style={styles.dropdown} placeholder="Select Gender" dropDownContainerStyle={{ borderColor: "#ccc" }} listMode="SCROLLVIEW" zIndex={2000} zIndexInverse={2000} />
       </View>
 
       {/* Business Line */}
       {roleValue === "business_owner" && (
         <View style={styles.inputWrapper}>
-          <DropDownPicker
-            open={businessLineOpen}
-            value={businessLineValue}
-            items={businessLineItems}
-            setOpen={setBusinessLineOpen}
-            setValue={setBusinessLineValue}
-            setItems={setBusinessLineItems}
-            style={styles.dropdown}
-            placeholder="Select Business Line"
-            dropDownContainerStyle={{ borderColor: "#ccc" }}
-            listMode="SCROLLVIEW"
-            zIndex={1000}
-            zIndexInverse={3000}
-          />
+          <DropDownPicker open={businessLineOpen} value={businessLineValue} items={businessLineItems} setOpen={setBusinessLineOpen} setValue={setBusinessLineValue} setItems={setBusinessLineItems} style={styles.dropdown} placeholder="Select Business Line" dropDownContainerStyle={{ borderColor: "#ccc" }} listMode="SCROLLVIEW" zIndex={1000} zIndexInverse={3000} />
         </View>
       )}
 
       {/* Birthday */}
       <View style={styles.inputWrapper}>
-        <TouchableOpacity
-          onPress={() => setShowDatePicker(true)}
-          style={[styles.input, { justifyContent: "center" }]}
-        >
-          <Text style={{ color: birthday ? "#000" : "#888" }}>
-            {birthday
-              ? `${birthday.toDateString()} (Age: ${age})`
-              : "Select Birthday"}
-          </Text>
+        <TouchableOpacity onPress={() => setShowDatePicker(true)} style={[styles.input, { justifyContent: "center" }]}>
+          <Text style={{ color: birthday ? "#000" : "#888" }}>{birthday ? `${birthday.toDateString()} (Age: ${age})` : "Select Birthday"}</Text>
         </TouchableOpacity>
-
-        {showDatePicker && (
-          <DateTimePicker
-            value={birthday || new Date(2000, 0, 1)}
-            mode="date"
-            display="default"
-            maximumDate={new Date()}
-            onChange={onDateChange}
-          />
-        )}
+        {showDatePicker && <DateTimePicker value={birthday || new Date(2000, 0, 1)} mode="date" display="default" maximumDate={new Date()} onChange={onDateChange} />}
       </View>
 
       {/* Address */}
       <View style={styles.inputWrapper}>
-        <TextInput
-          placeholder="Address"
-          placeholderTextColor="#888"
-          style={styles.input}
-          value={address}
-          onChangeText={setAddress}
-        />
+        <TextInput placeholder="Address" style={styles.input} value={address} onChangeText={setAddress} />
       </View>
 
       {/* Email & Username */}
       <View style={styles.inputWrapper}>
-        <TextInput
-          placeholder="Email"
-          placeholderTextColor="#888"
-          style={styles.input}
-          keyboardType="email-address"
-          autoCapitalize="none"
-          value={email}
-          onChangeText={setEmail}
-        />
+        <TextInput placeholder="Email" style={styles.input} keyboardType="email-address" autoCapitalize="none" value={email} onChangeText={setEmail} />
       </View>
       <View style={styles.inputWrapper}>
-        <TextInput
-          placeholder="Username"
-          placeholderTextColor="#888"
-          style={styles.input}
-          value={username}
-          onChangeText={setUsername}
-        />
+        <TextInput placeholder="Username" style={styles.input} value={username} onChangeText={setUsername} />
       </View>
 
       {/* Password */}
       <View style={styles.inputWrapper}>
         <View style={styles.passwordContainer}>
-          <TextInput
-            placeholder="Password"
-            placeholderTextColor="#888"
-            style={styles.passwordInput}
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry={!showPassword}
-          />
+          <TextInput placeholder="Password" style={styles.passwordInput} value={password} onChangeText={setPassword} secureTextEntry={!showPassword} />
           <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
-            <Ionicons
-              name={showPassword ? "eye-outline" : "eye-off-outline"}
-              size={22}
-              color="#008000"
-            />
+            <Ionicons name={showPassword ? "eye-outline" : "eye-off-outline"} size={22} color="#008000" />
           </TouchableOpacity>
         </View>
       </View>
 
       {/* Password Checklist */}
       <View style={[styles.inputWrapper, styles.checklist]}>
-        <Text style={passwordChecks.length ? styles.valid : styles.invalid}>
-          • At least 8 characters
-        </Text>
-        <Text style={passwordChecks.uppercase ? styles.valid : styles.invalid}>
-          • One uppercase letter
-        </Text>
-        <Text style={passwordChecks.lowercase ? styles.valid : styles.invalid}>
-          • One lowercase letter
-        </Text>
-        <Text style={passwordChecks.number ? styles.valid : styles.invalid}>
-          • One number
-        </Text>
-        <Text style={passwordChecks.special ? styles.valid : styles.invalid}>
-          • One special character
-        </Text>
+        <Text style={passwordChecks.length ? styles.valid : styles.invalid}>• At least 8 characters</Text>
+        <Text style={passwordChecks.uppercase ? styles.valid : styles.invalid}>• One uppercase letter</Text>
+        <Text style={passwordChecks.lowercase ? styles.valid : styles.invalid}>• One lowercase letter</Text>
+        <Text style={passwordChecks.number ? styles.valid : styles.invalid}>• One number</Text>
+        <Text style={passwordChecks.special ? styles.valid : styles.invalid}>• One special character</Text>
       </View>
 
       {/* Confirm Password */}
       <View style={styles.inputWrapper}>
         <View style={styles.passwordContainer}>
-          <TextInput
-            placeholder="Confirm Password"
-            placeholderTextColor="#888"
-            style={styles.passwordInput}
-            value={confirmPassword}
-            onChangeText={setConfirmPassword}
-            secureTextEntry={!showConfirm}
-          />
+          <TextInput placeholder="Confirm Password" style={styles.passwordInput} value={confirmPassword} onChangeText={setConfirmPassword} secureTextEntry={!showConfirm} />
           <TouchableOpacity onPress={() => setShowConfirm(!showConfirm)}>
-            <Ionicons
-              name={showConfirm ? "eye-outline" : "eye-off-outline"}
-              size={22}
-              color="#008000"
-            />
+            <Ionicons name={showConfirm ? "eye-outline" : "eye-off-outline"} size={22} color="#008000" />
           </TouchableOpacity>
         </View>
       </View>
@@ -448,39 +293,17 @@ export default function Signup() {
       {/* Business Permit */}
       {roleValue === "business_owner" && (
         <View style={styles.inputWrapper}>
-          <TouchableOpacity
-            style={styles.textUpload}
-            onPress={pickBusinessPermit}
-          >
-            <Ionicons
-              name="document-attach-outline"
-              size={18}
-              color="#008000"
-            />
-            <Text style={styles.textUploadLabel}>
-              {businessPermit ? businessPermit.name : "Upload Business Permit"}
-            </Text>
+          <TouchableOpacity style={styles.textUpload} onPress={pickBusinessPermit}>
+            <Ionicons name="document-attach-outline" size={18} color="#008000" />
+            <Text style={styles.textUploadLabel}>{businessPermit ? businessPermit.name : "Upload Business Permit"}</Text>
           </TouchableOpacity>
-
-          <Text style={styles.noteText}>
-            {/* * Admin will review your uploaded permit.{"\n"}
-            * If the QR code matches required format, it will be auto-verified. */}
-          </Text>
         </View>
       )}
 
-      {/* Button */}
+      {/* Signup Button */}
       <View style={styles.inputWrapper}>
-        <TouchableOpacity
-          style={styles.button}
-          onPress={handleSignup}
-          disabled={isLoading}
-        >
-          {isLoading ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={styles.buttonText}>Sign Up</Text>
-          )}
+        <TouchableOpacity style={styles.button} onPress={handleSignup} disabled={isLoading}>
+          {isLoading ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Sign Up</Text>}
         </TouchableOpacity>
       </View>
 
@@ -494,98 +317,19 @@ export default function Signup() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flexGrow: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 20,
-    backgroundColor: "#fff",
-  },
-  inputWrapper: {
-    width: "100%",
-    marginBottom: 12,
-  },
-  header: {
-    fontSize: 24,
-    fontWeight: "bold",
-    marginBottom: 25,
-    color: "#004225",
-  },
-  dropdown: {
-    width: "100%",
-    borderColor: "#ccc",
-  },
-  input: {
-    width: "100%",
-    height: 48,
-    borderWidth: 1,
-    borderColor: "#ccc",
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    fontSize: 14,
-    color: "#000",
-  },
-  passwordContainer: {
-    width: "100%",
-    height: 48,
-    flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#ccc",
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    justifyContent: "space-between",
-  },
-  passwordInput: {
-    flex: 1,
-    fontSize: 14,
-    color: "#000",
-  },
-  checklist: {
-    width: "100%",
-    marginTop: 4,
-    marginBottom: 4,
-  },
-  valid: {
-    fontSize: 12,
-    color: "#008000",
-  },
-  invalid: {
-    fontSize: 12,
-    color: "#a00",
-  },
-  textUpload: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginVertical: 8,
-  },
-  textUploadLabel: {
-    color: "#008000",
-    marginLeft: 6,
-    textDecorationLine: "underline",
-    fontWeight: "500",
-  },
-  noteText: {
-    fontSize: 12,
-    color: "#555",
-    marginTop: 6,
-    marginBottom: 10,
-  },
-  button: {
-    backgroundColor: "#008000",
-    paddingVertical: 12,
-    paddingHorizontal: 40,
-    borderRadius: 8,
-    width: "100%",
-    alignItems: "center",
-  },
-  buttonText: {
-    color: "#fff",
-    fontWeight: "bold",
-    fontSize: 16,
-  },
-  link: {
-    color: "#008000",
-    marginTop: 15,
-  },
+  container: { flexGrow: 1, justifyContent: "center", alignItems: "center", padding: 20, backgroundColor: "#fff" },
+  inputWrapper: { width: "100%", marginBottom: 12 },
+  header: { fontSize: 24, fontWeight: "bold", marginBottom: 25, color: "#004225" },
+  dropdown: { width: "100%", borderColor: "#ccc" },
+  input: { width: "100%", height: 48, borderWidth: 1, borderColor: "#ccc", borderRadius: 8, paddingHorizontal: 12, fontSize: 14, color: "#000" },
+  passwordContainer: { width: "100%", height: 48, flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: "#ccc", borderRadius: 8, paddingHorizontal: 12, justifyContent: "space-between" },
+  passwordInput: { flex: 1, fontSize: 14, color: "#000" },
+  checklist: { width: "100%", marginTop: 4, marginBottom: 4 },
+  valid: { fontSize: 12, color: "#008000" },
+  invalid: { fontSize: 12, color: "#a00" },
+  textUpload: { flexDirection: "row", alignItems: "center", marginVertical: 8 },
+  textUploadLabel: { color: "#008000", marginLeft: 6, textDecorationLine: "underline", fontWeight: "500" },
+  button: { backgroundColor: "#008000", paddingVertical: 12, paddingHorizontal: 40, borderRadius: 8, width: "100%", alignItems: "center" },
+  buttonText: { color: "#fff", fontWeight: "bold", fontSize: 16 },
+  link: { color: "#008000", marginTop: 15 },
 });

@@ -66,14 +66,12 @@ export default function Notifications() {
     setLoading(true);
 
     try {
-      let url = '';
       let fetchedNotifications: NotificationItem[] = [];
 
       if (role === 'business_owner') {
         const businessId = await AsyncStorage.getItem('businessUserId');
         if (!businessId) return;
 
-        // 1. Fetch normal business notifications
         const resp = await fetch(`${BASE_URL}get_business_notifications.php?business_user_id=${businessId}`);
         const raw = await resp.text();
         if (!raw || raw.trim() === "" || raw.trim().startsWith("<")) {
@@ -88,35 +86,42 @@ export default function Notifications() {
           }));
         }
 
-        // 2. Fetch expiring products
+        // Fetch expiring products
         const expResp = await fetch(`${BASE_URL}get_expiring_products.php?business_user_id=${businessId}`);
         const expRaw = await expResp.text();
         const expJson = JSON.parse(expRaw);
         if (expJson.success === true) {
           const expiringNotifications: NotificationItem[] = expJson.products.map((p: any, index: number) => ({
-            id: 100000 + index, // arbitrary unique id
+            id: 100000 + index,
             business_id: Number(businessId),
-            businessname: "", // optional
+            businessname: "",
             title: "Product Expiring Soon",
             message: `${p.productname} will expire on ${new Date(p.expiration_date).toLocaleDateString()}`,
             is_read: 0,
-            created_at: new Date(p.expiration_date)
+            created_at: new Date(), // Use current date for "Today"/"Yesterday" label
+            review_id: p.product_id,
           }));
           fetchedNotifications = [...fetchedNotifications, ...expiringNotifications];
         }
       } else {
-        url = `${BASE_URL}get_notifications.php?user_id=${userId}`;
-        const resp = await fetch(url);
+        const resp = await fetch(`${BASE_URL}get_notifications.php?user_id=${userId}`);
         const raw = await resp.text();
         const json = JSON.parse(raw);
         if (json.success === true) {
-          fetchedNotifications = (json.notifications || []).map((n: NotificationItem) => ({ ...n, created_at: new Date(n.created_at) }));
+          fetchedNotifications = (json.notifications || []).map((n: NotificationItem) => ({
+            ...n,
+            created_at: new Date(n.created_at)
+          }));
         }
       }
 
-      // Sort notifications newest first
-      fetchedNotifications.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+      // Sort newest → oldest
+      fetchedNotifications.sort((a, b) =>
+        new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      );
+
       setNotifications(fetchedNotifications);
+
     } catch (err) {
       Alert.alert("Error", "Something went wrong while fetching notifications.");
     } finally {
@@ -131,9 +136,10 @@ export default function Notifications() {
   }, [userId, role]);
 
   const handlePress = async (notif: NotificationItem) => {
+    // Mark as read automatically
     if (notif.is_read === 0) {
       try {
-        await fetch(`${BASE_URL}mark_notification_read.php`, {
+        await fetch(`${BASE_URL}mark_business_notification_read.php`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ notification_id: notif.id }),
@@ -147,18 +153,41 @@ export default function Notifications() {
       }
     }
 
+    // BUSINESS OWNER NAVIGATIONS
     if (role === 'business_owner') {
-      if (!notif.business_id) return;
-      navigation.navigate('Review', {
-        id: notif.business_id,
-        name: notif.businessname,
-        image: '',
-        address: '',
-        username: '',
-        category: '',
-      });
-    } else if (notif.review_id) {
+      if (notif.title.toLowerCase().includes("expiring") && notif.review_id) {
+        const username = await AsyncStorage.getItem('username') || '';
+        navigation.navigate('InventoryScreen', {
+          username,
+          product_id: Number(notif.review_id),
+        });
+        return;
+      }
+
+      if (notif.review_id) {
+        // Pass only review ID, fetch details in Review screen
+        navigation.navigate('Review', {
+          id: Number(notif.review_id),
+        });
+        return;
+      }
+
+      if (notif.business_id) {
+        navigation.navigate('BusinessDetails', {
+          id: notif.business_id,
+          name: notif.businessname,
+          image: '',
+          address: '',
+          username: '',
+        });
+        return;
+      }
+    }
+
+    // CUSTOMER SIDE
+    if (notif.review_id) {
       navigation.navigate('OrderDetails', { reference_code: String(notif.review_id) });
+      return;
     }
   };
 
@@ -187,6 +216,7 @@ export default function Notifications() {
 
     const yesterday = new Date(now);
     yesterday.setDate(now.getDate() - 1);
+
     const isYesterday =
       notifDate.getFullYear() === yesterday.getFullYear() &&
       notifDate.getMonth() === yesterday.getMonth() &&
@@ -194,12 +224,12 @@ export default function Notifications() {
 
     if (isSameDay) return "Today";
     if (isYesterday) return "Yesterday";
-
     return notifDate.toLocaleDateString();
   };
 
   const groupedNotifications: GroupedNotifications[] = [];
   const groups: { [key: string]: NotificationItem[] } = {};
+
   notifications.forEach(notif => {
     const label = getDateLabel(notif.created_at);
     if (!groups[label]) groups[label] = [];
@@ -207,14 +237,15 @@ export default function Notifications() {
   });
 
   Object.keys(groups).forEach(label => {
-    groups[label].sort((a: NotificationItem, b: NotificationItem) =>
+    groups[label].sort((a, b) =>
       getManilaDate(b.created_at).getTime() - getManilaDate(a.created_at).getTime()
     );
     groupedNotifications.push({ label, items: groups[label] });
   });
 
   const orderLabels = ["Today", "Yesterday"];
-  groupedNotifications.sort((a: GroupedNotifications, b: GroupedNotifications) => {
+
+  groupedNotifications.sort((a, b) => {
     const aIndex = orderLabels.indexOf(a.label);
     const bIndex = orderLabels.indexOf(b.label);
     if (aIndex === -1 && bIndex === -1)
@@ -245,12 +276,11 @@ export default function Notifications() {
               return (
                 <TouchableOpacity
                   key={item.id}
-                  style={[styles.card, item.is_read === 0 && styles.unread]}
+                  style={[styles.card, item.is_read === 0 ? styles.unread : null]}
                   onPress={() => handlePress(item)}
                 >
                   <Text style={styles.title}>{item.title}</Text>
                   <Text style={styles.message}>{item.message}</Text>
-                  <Text style={styles.subText}>From: {item.businessname || "N/A"}</Text>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
                     <Text style={styles.time}>{formatTime12h(notifDate)}</Text>
                     <Text style={styles.dateLabel}>{notifDate.toLocaleDateString()}</Text>
@@ -272,7 +302,6 @@ const styles = StyleSheet.create({
   unread: { backgroundColor: '#eaf8f0', borderColor: '#4CAF50', borderWidth: 1 },
   title: { fontWeight: 'bold', fontSize: 15 },
   message: { marginTop: 6, color: '#444' },
-  subText: { fontSize: 13, color: '#555', marginTop: 4 },
   time: { fontSize: 12, color: '#777' },
   dateLabel: { fontSize: 12, color: '#2e7d32', fontWeight: 'bold' },
   emptyContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', marginTop: 50 },

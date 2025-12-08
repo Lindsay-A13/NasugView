@@ -50,14 +50,14 @@ export type RootStackParamList = {
     category?: string;
   };
 
-  Review: {
-    id: number;
-    name: string;
-    image: string;
-    address: string;
-    username: string;
-    category?: string;
-  };
+ Review: {
+  id: number;
+  name?: string;
+  image?: string;
+  address?: string;
+  username?: string;
+  category?: string;
+};
 
 SubmitReview: {
   id: number;        // ✅ Added
@@ -99,10 +99,12 @@ SubmitReviewNo: {
   };
 
   InventoryScreen: {
-    username: string;
-    profileImage?: string;
-    coverImage?: string;
-  };
+  username?: string;
+  profileImage?: string;
+  coverImage?: string;
+  product_id?: number; 
+};
+
 
   SettingsSection: undefined;
   Orders: undefined; // consumer orders
