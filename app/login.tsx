@@ -1,4 +1,5 @@
 
+import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import React, { useState } from 'react';
@@ -15,6 +16,7 @@ import {
 import type { RootStackParamList } from './navigation/StackNavigator';
 import { loginUser } from './utils/api';
 
+
 type Props = NativeStackScreenProps<RootStackParamList, 'Login'>;
 
 export default function Login({ navigation }: Props) {
@@ -25,6 +27,8 @@ export default function Login({ navigation }: Props) {
   const [loading, setLoading] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [modalMessage, setModalMessage] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+
 
   const handleLogin = async () => {
     if (!username || !password) {
@@ -72,9 +76,6 @@ export default function Login({ navigation }: Props) {
     }
   };
 
-  const handleGoogleSignIn = () => {
-    alert('Google Sign-In pressed (not yet connected)');
-  };
 
   return (
     <View style={styles.container}>
@@ -91,16 +92,37 @@ export default function Login({ navigation }: Props) {
           style={styles.input}
         />
 
-        <TextInput
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry
-          placeholder={!isPasswordFocused && password === '' ? 'Password' : ''}
-          placeholderTextColor="#888"
-          onFocus={() => setIsPasswordFocused(true)}
-          onBlur={() => setIsPasswordFocused(false)}
-          style={styles.input}
-        />
+       {/* PASSWORD FIELD WITH EYE ICON */}
+<View style={{ width: '100%', position: 'relative' }}>
+  <TextInput
+    value={password}
+    onChangeText={setPassword}
+    secureTextEntry={!showPassword}
+    placeholder={!isPasswordFocused && password === '' ? 'Password' : ''}
+    placeholderTextColor="#888"
+    onFocus={() => setIsPasswordFocused(true)}
+    onBlur={() => setIsPasswordFocused(false)}
+    style={styles.input}
+  />
+
+  {/* 👁️ Eye Icon Toggle */}
+<TouchableOpacity
+  onPress={() => setShowPassword(!showPassword)}
+  style={{
+    position: 'absolute',
+    right: 15,
+    top: 18,
+  }}
+>
+  <Ionicons
+    name={showPassword ? 'eye-outline' : 'eye-off-outline'}
+    size={22}
+    color="green"
+  />
+</TouchableOpacity>
+
+</View>
+
 
         <TouchableOpacity style={styles.loginButton} onPress={handleLogin} disabled={loading}>
           {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.loginButtonText}>Log In</Text>}
