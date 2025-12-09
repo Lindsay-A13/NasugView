@@ -32,10 +32,12 @@ const categories = [
   'Restaurants',
   'Clothes',
   'Resorts',
-  'Cafes'
+  'Cafes',
 ] as const;
 
-type Category = typeof categories[number];
+type Category = (typeof categories)[number];
+
+type ProductSort = 'price_asc' | 'price_desc';
 
 type Product = {
   product_id: number;
@@ -44,7 +46,13 @@ type Product = {
   category: string;
   business_id: number;
   media: string[];
+
   business_name?: string;
+  business_address?: string;
+  distance?: number;
+
+  average_rating?: number;
+  review_count?: number;
 };
 
 type Business = {
@@ -63,14 +71,12 @@ type Business = {
 };
 
 export default function Marketplace() {
-  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const navigation =
+    useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
   const [selectedCategory, setSelectedCategory] = useState<Category>('All');
   const [selectedStars, setSelectedStars] = useState(0);
   const [nearbyActive, setNearbyActive] = useState(false);
-
-  const [categoryLayouts, setCategoryLayouts] = useState<{ [key: string]: number }>({});
-  const categoryScrollRef = useRef<ScrollView>(null);
 
   const [username, setUsername] = useState('');
   const [businesses, setBusinesses] = useState<Business[]>([]);
@@ -84,66 +90,91 @@ export default function Marketplace() {
   const [refreshing, setRefreshing] = useState(false);
   const [nearbyData, setNearbyData] = useState<Business[] | null>(null);
 
+  const [productSort, setProductSort] = useState<ProductSort>('price_asc');
+  const [sortDropdownOpen, setSortDropdownOpen] = useState(false);
+const hasSearch = searchText.trim().length > 0;
+
   const starOptions = [1, 2, 3, 4, 5];
+
+  const categoryScrollRef = useRef<ScrollView>(null);
+  const [categoryLayouts, setCategoryLayouts] =
+    useState<{ [key: string]: number }>({});
 
   const availableStars = Array.from(
     new Set(
-      businesses.map(b => Math.floor(Number(b.rating))).filter(r => r > 0)
-    )
+      businesses.map(b => Math.floor(Number(b.rating))).filter(r => r > 0),
+    ),
   ).sort((a, b) => a - b);
 
   // ---------------------------
-  // FETCH BUSINESS + PRODUCTS
+  // FETCH BUSINESSES + PRODUCTS
   // ---------------------------
   const fetchBusinesses = async () => {
     try {
       setLoading(true);
+
       const res = await fetch(`${BASE_URL}/load_business_owners.php`);
       const data = await res.json();
-
       if (!data.success) return;
 
       const mapped: Business[] = data.users.map((u: any) => ({
-        id: u.id,
+        id: Number(u.id),
         name: u.businessname || `${u.fname} ${u.lname}`,
-        image_url: u.image ? `${BASE_URL}/${u.image}` : 'https://via.placeholder.com/150',
-        address: u.address || '',
-        category: u.business_line || 'General',
-        rating: u.rating ? Number(u.rating) : 0,
+        image_url: u.image ? `${BASE_URL}/${u.image}` : '',
+        address: u.address ?? '',
+        category: u.business_line ?? 'General',
+        rating: Number(u.rating ?? 0),
         latitude: u.latitude ? Number(u.latitude) : undefined,
         longitude: u.longitude ? Number(u.longitude) : undefined,
       }));
 
-      // Fetch per-business products
       const fullData: Business[] = await Promise.all(
-        mapped.map(async (biz) => {
+        mapped.map(async biz => {
           try {
-            const res = await fetch(`${BASE_URL}get_products.php?business_id=${biz.id}`);
+            const res = await fetch(
+              `${BASE_URL}get_products.php?business_id=${biz.id}`,
+            );
             const pdata = await res.json();
 
             const products: Product[] =
               pdata.success && Array.isArray(pdata.products)
                 ? pdata.products.map((p: any) => ({
-                    product_id: p.product_id,
+                    product_id: Number(p.product_id),
                     name: p.name,
-                    price: p.price,
+                    price: Number(p.price),
                     category: p.category,
                     business_id: biz.id,
-                    media: p.media,
+                    media: Array.isArray(p.media)
+                      ? p.media
+                      : p.media
+                      ? [p.media]
+                      : [],
                     business_name: biz.name,
+                    business_address: biz.address,
+                    average_rating: Number(p.average_rating ?? 0),
+                    review_count: Number(p.review_count ?? 0),
                   }))
                 : [];
 
             return {
               ...biz,
               products,
-              productNames: products.map(p => (p.name ?? "").toLowerCase()),
-              productCategories: products.map(p => (p.category ?? "").toLowerCase())
+              productNames: products.map(p =>
+                (p.name ?? '').toLowerCase(),
+              ),
+              productCategories: products.map(p =>
+                (p.category ?? '').toLowerCase(),
+              ),
             };
           } catch {
-            return { ...biz, products: [], productNames: [], productCategories: [] };
+            return {
+              ...biz,
+              products: [],
+              productNames: [],
+              productCategories: [],
+            };
           }
-        })
+        }),
       );
 
       setBusinesses(fullData);
@@ -151,15 +182,16 @@ export default function Marketplace() {
 
       const flatProducts = fullData.flatMap(b => b.products || []);
       setAllProducts(flatProducts);
-
-    } catch (e) {
-      Alert.alert('Error', 'Unable to load marketplace.');
+    } catch (err) {
+      Alert.alert('Error', 'Unable to load marketplace');
     } finally {
       setLoading(false);
     }
   };
 
-  useEffect(() => { fetchBusinesses(); }, []);
+  useEffect(() => {
+    fetchBusinesses();
+  }, []);
 
   useEffect(() => {
     AsyncStorage.getItem('username').then(v => v && setUsername(v));
@@ -180,21 +212,41 @@ export default function Marketplace() {
       const { latitude, longitude } = location.coords;
 
       setLoading(true);
+
       const res = await fetch(
-        `${BASE_URL}/load_nearby_businesses.php?lat=${latitude}&lon=${longitude}`
+        `${BASE_URL}/load_nearby_businesses.php?lat=${latitude}&lon=${longitude}`,
       );
       const data = await res.json();
 
-      if (data.success) {
-        setNearbyData(data.businesses);
-        return data.businesses;
-      } else {
-        setNearbyData([]);
-        return [];
-      }
+     if (data.success) {
+  // 1) Build a map: business_id → distance (from PHP)
+  const distanceMap = new Map<number, number>();
+  data.businesses.forEach((b: any) => {
+    const id = Number(b.id);
+    const dist = Number(b.distance);
+    if (!isNaN(id) && !isNaN(dist)) {
+      distanceMap.set(id, dist);
+    }
+  });
+
+  // 2) Use the existing `businesses` array (same as All tab)
+  //    so category / products / etc. are identical
+  const nearbyFull: Business[] = businesses
+    .filter(biz => distanceMap.has(biz.id))
+    .map(biz => ({
+      ...biz,
+      distance: distanceMap.get(biz.id)!,
+    }));
+
+  setNearbyData(nearbyFull);
+  return nearbyFull;
+} else {
+  setNearbyData([]);
+  return [];
+}
 
     } catch (e) {
-      Alert.alert('Error', 'Unable to fetch nearby.');
+      Alert.alert('Error', 'Unable to fetch nearby businesses.');
       return [];
     } finally {
       setLoading(false);
@@ -202,98 +254,148 @@ export default function Marketplace() {
   };
 
   // ---------------------------
-  // CATEGORY SELECTION
+  // CATEGORY SELECT
   // ---------------------------
   const onCategoryPress = async (cat: Category) => {
     if (cat === 'Nearby') {
       const newState = !nearbyActive;
       setNearbyActive(newState);
+      setSelectedStars(0);
 
       if (newState) {
-        const nearby = await fetchNearby();
-        applyFilters(nearby);
+        const near = await fetchNearby();
+        applyFilters(near);
       } else {
         setNearbyData(null);
         applyFilters();
       }
-
-    } else {
-      setSelectedCategory(cat);
-      applyFilters();
+      return;
     }
+
+    setSelectedCategory(cat);
+    applyFilters();
   };
 
-  // ---------------------------
-  // MAIN FILTER LOGIC (SAFE)
-  // ---------------------------
-  const applyFilters = (overrideData?: Business[]) => {
-    const base = overrideData
-      ? overrideData
-      : nearbyActive && nearbyData
-      ? nearbyData
-      : businesses;
+// ---------------------------
+// BUSINESS FILTERS
+// ---------------------------
+const applyFilters = (overrideData?: Business[]) => {
+  const base =
+    overrideData ??
+    (nearbyActive && nearbyData ? nearbyData : businesses);
 
-    const s = searchText.trim().toLowerCase();
+  const s = searchText.trim().toLowerCase();
 
-    const filtered = base.filter(biz => {
-      const bizName = (biz.name ?? "").toLowerCase();
-      const bizCategory = (biz.category ?? "").toLowerCase();
+  const filtered = base.filter((biz: any) => {
+    const bizName = (biz.name ?? '').toLowerCase();
+    const bizCategory = (biz.category ?? '').toLowerCase();
 
-      const productNames = Array.isArray(biz.productNames)
-        ? biz.productNames
-        : [];
+    const productNames = biz.productNames ?? [];
+    const productCats = biz.productCategories ?? [];
 
-      const productCategories = Array.isArray(biz.productCategories)
-        ? biz.productCategories
-        : [];
+    const matchSearch =
+      s === '' ||
+      bizName.includes(s) ||
+      bizCategory.includes(s) ||
+      productNames.some((n: string) => n.includes(s)) ||
+      productCats.some((c: string) => c.includes(s));
 
-      const matchSearch =
-        s === "" ||
-        bizName.includes(s) ||
-        bizCategory.includes(s) ||
-        productNames.some(n => typeof n === "string" && n.includes(s)) ||
-        productCategories.some(c => typeof c === "string" && c.includes(s));
+    const matchCategory =
+      selectedCategory === 'All' ||
+      selectedCategory === 'Nearby' ||
+      (biz.category &&
+        biz.category.toLowerCase() === selectedCategory.toLowerCase());
 
-      const matchCategory =
-        selectedCategory === "All" ||
-        (selectedCategory !== "Nearby" && biz.category === selectedCategory);
+    const matchStars =
+      selectedStars === 0 ||
+      Math.floor(Number(biz.rating)) === selectedStars;
 
-      const matchStars =
-        selectedStars === 0 || Math.floor(biz.rating) === selectedStars;
+    return matchSearch && matchCategory && matchStars;
+  });
 
-      return matchSearch && matchCategory && matchStars;
-    });
+  setFilteredBusinesses(filtered as Business[]);
+};
 
-    setFilteredBusinesses(filtered);
-  };
 
   // ---------------------------
-  // SEARCH FILTER (Products)
+  // PRODUCT FILTER + SORT
   // ---------------------------
   useEffect(() => {
     const text = searchText.trim().toLowerCase();
+    let results: Product[] = [];
 
-    if (text.length === 0) {
-      setFilteredProducts([]);
-    } else {
-      setFilteredProducts(
-        allProducts.filter(
+    const productRatingMap = new Map<number, number>();
+    allProducts.forEach(p =>
+      productRatingMap.set(
+        p.product_id,
+        Math.floor(Number(p.average_rating ?? 0)),
+      ),
+    );
+
+    // NEARBY MODE
+    if (nearbyActive && nearbyData && nearbyData.length > 0) {
+      const distanceMap = new Map<number, number>();
+      nearbyData.forEach(b =>
+        distanceMap.set(Number(b.id), Number(b.distance)),
+      );
+
+      results = allProducts
+        .filter(p => distanceMap.has(p.business_id))
+        .map(p => ({
+          ...p,
+          distance: distanceMap.get(p.business_id),
+        }));
+
+      if (text.length > 0) {
+        results = results.filter(
           p =>
-            (p.name ?? "").toLowerCase().includes(text) ||
-            (p.category ?? "").toLowerCase().includes(text)
-        )
+            (p.name ?? '').toLowerCase().includes(text) ||
+            (p.category ?? '').toLowerCase().includes(text),
+        );
+      }
+    } else {
+      // NORMAL MODE
+      results = [...allProducts];
+
+      if (text.length > 0) {
+        results = results.filter(
+          p =>
+            (p.name ?? '').toLowerCase().includes(text) ||
+            (p.category ?? '').toLowerCase().includes(text),
+        );
+      }
+    }
+
+    // PRODUCT STAR FILTER (by product rating)
+    if (selectedStars > 0) {
+      results = results.filter(p => {
+        const pr = productRatingMap.get(p.product_id) || 0;
+        return pr === selectedStars;
+      });
+    }
+
+    // SORT BY PRICE
+    if (productSort === 'price_asc') {
+      results = [...results].sort(
+        (a, b) => Number(a.price) - Number(b.price),
+      );
+    } else if (productSort === 'price_desc') {
+      results = [...results].sort(
+        (a, b) => Number(b.price) - Number(a.price),
       );
     }
 
+    setFilteredProducts(results);
     applyFilters();
-
   }, [
     searchText,
-    selectedCategory,
-    selectedStars,
     nearbyActive,
     nearbyData,
-    businesses
+    productSort,
+    selectedStars,
+    selectedCategory,
+    businesses,
+    allProducts,
   ]);
 
   // ---------------------------
@@ -307,39 +409,107 @@ export default function Marketplace() {
     setSelectedCategory('All');
     setSelectedStars(0);
     setSearchText('');
+    setProductSort('price_asc');
+    setSortDropdownOpen(false);
     setRefreshing(false);
   }, []);
 
   // ---------------------------
   // PRODUCT CARD
   // ---------------------------
-const renderProductCard = ({ item }: { item: Product }) => (
-  <TouchableOpacity
-    style={styles.marketProductCard}
-    activeOpacity={0.8}
-    onPress={() =>
-      navigation.navigate("ProductDetails", {
-        product_id: item.product_id,
-        name: item.name,
-        price: item.price,
-        category: item.category,
-        media: item.media,
-        username,
-      })
-    }
-  >
-    {item.media?.length ? (
-      <Image source={{ uri: item.media[0] }} style={styles.marketProductImage} />
-    ) : (
-      <View style={[styles.marketProductImage, { backgroundColor: "#ddd" }]} />
-    )}
+  const renderProductCard = ({ item }: { item: Product }) => {
+    const biz = businesses.find(b => b.id === item.business_id);
+    const address = item.business_address ?? biz?.address ?? '';
 
-    <View style={{ padding: 10 }}>
-      <Text numberOfLines={1} style={styles.marketProductName}>{item.name}</Text>
-      <Text style={styles.marketProductPrice}>₱{item.price}</Text>
-    </View>
-  </TouchableOpacity>
-);
+    let distance: number | undefined = undefined;
+    if (nearbyActive) {
+      const d = item.distance ?? biz?.distance;
+      if (typeof d === 'number' && !isNaN(d)) distance = d;
+    }
+
+    const formattedPrice = Number(item.price).toFixed(2);
+
+    const stars = Math.round(item.average_rating ?? 0);
+    const starIcons = [...Array(5)].map((_, i) => (
+      <Ionicons
+        key={i}
+        name={i < stars ? 'star' : 'star-outline'}
+        size={13}
+        color="#FFD700"
+        style={{ marginRight: 1 }}
+      />
+    ));
+
+    return (
+      <TouchableOpacity
+        style={styles.marketProductCard}
+        activeOpacity={0.8}
+        onPress={() =>
+          navigation.navigate('ProductDetails', {
+            product_id: item.product_id,
+            name: item.name,
+            price: item.price,
+            category: item.category,
+            media: item.media,
+            username,
+          })
+        }
+      >
+        {item.media?.length ? (
+          <Image
+            source={{ uri: item.media[0] }}
+            style={styles.marketProductImage}
+          />
+        ) : (
+          <View
+            style={[styles.marketProductImage, { backgroundColor: '#ddd' }]}
+          />
+        )}
+
+        <View style={{ padding: 10 }}>
+          <Text numberOfLines={1} style={styles.marketProductName}>
+            {item.name}
+          </Text>
+
+          {item.business_name && (
+            <Text numberOfLines={1} style={styles.marketProductBusiness}>
+              {item.business_name}
+            </Text>
+          )}
+
+          <Text style={styles.marketProductPrice}>₱{formattedPrice}</Text>
+
+          {(item.average_rating ?? 0) > 0 && (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                marginTop: 2,
+                marginBottom: 3,
+              }}
+            >
+              {starIcons}
+              <Text style={{ fontSize: 11, color: '#555', marginLeft: 4 }}>
+                {(item.average_rating ?? 0).toFixed(1)} ({item.review_count})
+              </Text>
+            </View>
+          )}
+
+          {!!address && (
+            <Text numberOfLines={1} style={styles.marketProductAddress}>
+              {address}
+            </Text>
+          )}
+
+          {typeof distance === 'number' && (
+            <Text style={styles.marketProductDistance}>
+              {distance.toFixed(2)} km away
+            </Text>
+          )}
+        </View>
+      </TouchableOpacity>
+    );
+  };
 
   // ---------------------------
   // BUSINESS CARD
@@ -358,7 +528,10 @@ const renderProductCard = ({ item }: { item: Product }) => (
         })
       }
     >
-      <Image source={{ uri: item.image_url }} style={[styles.cardImage, { height: 200 }]} />
+      <Image
+        source={{ uri: item.image_url }}
+        style={[styles.cardImage, { height: 200 }]}
+      />
 
       <View style={styles.cardContent}>
         <Text style={styles.cardTitle}>{item.name}</Text>
@@ -373,13 +546,13 @@ const renderProductCard = ({ item }: { item: Product }) => (
             />
           ))}
           <Text style={styles.ratingText}>
-            {Number(item.rating) ? Number(item.rating).toFixed(1) : '0.0'}
+            {Number(item.rating).toFixed(1)}
           </Text>
         </View>
 
         <Text style={styles.cardAddress}>{item.address}</Text>
 
-        {nearbyActive && item.distance && (
+        {nearbyActive && typeof item.distance === 'number' && (
           <Text style={styles.distanceText}>
             {item.distance.toFixed(2)} km away
           </Text>
@@ -389,7 +562,7 @@ const renderProductCard = ({ item }: { item: Product }) => (
   );
 
   // ---------------------------
-  // UI OUTPUT
+  // UI
   // ---------------------------
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -397,11 +570,16 @@ const renderProductCard = ({ item }: { item: Product }) => (
 
       <ScrollView
         contentContainerStyle={{ paddingBottom: 20 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+        }
       >
         {/* TOP BAR */}
         <View style={styles.topBar}>
-          <Image source={require('../../assets/images/logo.png')} style={styles.logo} />
+          <Image
+            source={require('../../assets/images/logo.png')}
+            style={styles.logo}
+          />
           <View style={styles.searchContainer}>
             <Ionicons name="search" size={18} color="gray" />
             <TextInput
@@ -428,14 +606,22 @@ const renderProductCard = ({ item }: { item: Product }) => (
             return (
               <TouchableOpacity
                 key={cat}
-                style={[styles.categoryButton, isActive && styles.categoryActive]}
+                style={[
+                  styles.categoryButton,
+                  isActive && styles.categoryActive,
+                ]}
                 onPress={() => onCategoryPress(cat)}
                 onLayout={e => {
                   const x = e.nativeEvent.layout.x;
                   setCategoryLayouts(prev => ({ ...prev, [cat]: x }));
                 }}
               >
-                <Text style={[styles.categoryText, isActive && styles.categoryTextActive]}>
+                <Text
+                  style={[
+                    styles.categoryText,
+                    isActive && styles.categoryTextActive,
+                  ]}
+                >
                   {cat}
                 </Text>
               </TouchableOpacity>
@@ -447,18 +633,25 @@ const renderProductCard = ({ item }: { item: Product }) => (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={[styles.categoryScroll, { paddingVertical: 6 }]}
+          contentContainerStyle={[
+            styles.categoryScroll,
+            { paddingVertical: 0, paddingBottom: 0 },
+          ]}
         >
           {starOptions
             .filter(star => availableStars.includes(star))
             .map(star => {
               const isActive = selectedStars === star;
-
               return (
                 <TouchableOpacity
                   key={star}
-                  style={[styles.categoryButton, isActive && styles.categoryActive]}
-                  onPress={() => setSelectedStars(prev => (prev === star ? 0 : star))}
+                  style={[
+                    styles.categoryButton,
+                    isActive && styles.categoryActive,
+                  ]}
+                  onPress={() =>
+                    setSelectedStars(prev => (prev === star ? 0 : star))
+                  }
                 >
                   <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                     {[...Array(star)].map((_, i) => (
@@ -475,26 +668,103 @@ const renderProductCard = ({ item }: { item: Product }) => (
             })}
         </ScrollView>
 
-        {/* PRODUCT SECTION */}
-        {searchText.trim().length > 0 && (
-          <>
-            <Text style={styles.sectionTitle}>Products</Text>
+     {/* PRODUCTS (only show when searching) */}
+{hasSearch && (
+  <>
+    {/* PRODUCTS HEADER */}
+    <View style={styles.productsHeaderRow}>
+      <Text style={styles.sectionTitle}>Products</Text>
 
-            {filteredProducts.length === 0 ? (
-              <Text style={{ marginLeft: 15, color: '#777' }}>No products found.</Text>
-            ) : (
-              <FlatList
-                data={filteredProducts}
-                renderItem={renderProductCard}
-                keyExtractor={item => item.product_id.toString()}
-                numColumns={2}
-                scrollEnabled={false}
-                contentContainerStyle={{ paddingHorizontal: 10 }}
-                columnWrapperStyle={{ justifyContent: 'space-between' }}
-              />
-            )}
-          </>
+      <View style={styles.sortDropdownWrapper}>
+        <TouchableOpacity
+          style={styles.sortDropdownButton}
+          onPress={() => setSortDropdownOpen(prev => !prev)}
+          activeOpacity={0.8}
+        >
+          <Ionicons
+            name={productSort === 'price_desc' ? 'arrow-up' : 'arrow-down'}
+            size={14}
+            color="#004225"
+            style={{ marginRight: 4 }}
+          />
+          <Text style={styles.sortDropdownText}>
+            {productSort === 'price_desc'
+              ? 'Price (High to Low)'
+              : 'Price (Low to High)'}
+          </Text>
+          <Ionicons
+            name={sortDropdownOpen ? 'chevron-up' : 'chevron-down'}
+            size={16}
+            color="#004225"
+            style={{ marginLeft: 4 }}
+          />
+        </TouchableOpacity>
+
+        {sortDropdownOpen && (
+          <View style={styles.sortDropdownMenu}>
+            <TouchableOpacity
+              style={styles.sortDropdownItem}
+              onPress={() => {
+                setProductSort('price_asc');
+                setSortDropdownOpen(false);
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Ionicons
+                  name="arrow-down"
+                  size={14}
+                  color="#004225"
+                  style={{ marginRight: 6 }}
+                />
+                <Text style={styles.sortDropdownItemText}>
+                  Price (Low to High)
+                </Text>
+              </View>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.sortDropdownItem}
+              onPress={() => {
+                setProductSort('price_desc');
+                setSortDropdownOpen(false);
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Ionicons
+                  name="arrow-up"
+                  size={14}
+                  color="#004225"
+                  style={{ marginRight: 6 }}
+                />
+                <Text style={styles.sortDropdownItemText}>
+                  Price (High to Low)
+                </Text>
+              </View>
+            </TouchableOpacity>
+          </View>
         )}
+      </View>
+    </View>
+
+    {/* PRODUCT LIST */}
+    {filteredProducts.length === 0 ? (
+      <Text style={{ marginLeft: 15, color: '#777' }}>
+        No products found.
+      </Text>
+    ) : (
+      <FlatList
+        data={filteredProducts}
+        renderItem={renderProductCard}
+        keyExtractor={item => item.product_id.toString()}
+        numColumns={2}
+        scrollEnabled={false}
+        contentContainerStyle={{ paddingHorizontal: 10 }}
+        columnWrapperStyle={{ justifyContent: 'space-between' }}
+      />
+    )}
+  </>
+)}
+
 
         {/* BUSINESS SECTION */}
         <Text style={styles.sectionTitle}>Businesses</Text>
@@ -524,9 +794,6 @@ const renderProductCard = ({ item }: { item: Product }) => (
   );
 }
 
-// ---------------------------
-// STYLES
-// ---------------------------
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#fff' },
 
@@ -574,7 +841,6 @@ const styles = StyleSheet.create({
   },
 
   categoryText: { color: '#000', fontSize: 14 },
-
   categoryTextActive: { color: '#fff', fontWeight: 'bold' },
 
   sectionTitle: {
@@ -585,42 +851,110 @@ const styles = StyleSheet.create({
     paddingHorizontal: 15,
     color: '#004225',
   },
-// PRODUCT CARDS MATCHING BUSINESS STYLE
-marketProductCard: {
-  flex: 1,
-  margin: 6,
-  backgroundColor: "#f9f9f9",
-  borderRadius: 10,
-  overflow: "hidden",
-  elevation: 2,
-  borderWidth: 1,
-  borderColor: "#eee",
-  width: "48%",
-},
 
-marketProductImage: {
-  width: "100%",
-  height: 200, // same height as business card image
-  borderTopLeftRadius: 10,
-  borderTopRightRadius: 10,
-  resizeMode: "cover",
-},
+  productsHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 15,
+    marginTop: 4,
+    marginBottom: 8,
+  },
 
-marketProductName: {
-  fontSize: 14,
-  fontWeight: "bold",
-  color: "#000",
-  marginBottom: 4,
-},
+  sortDropdownWrapper: { position: 'relative' },
 
-marketProductPrice: {
-  fontSize: 14,
-  color: "#004225",
-  fontWeight: "bold",
-},
+  sortDropdownButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#ccc',
+    backgroundColor: '#fff',
+  },
 
+  sortDropdownText: {
+    fontSize: 12,
+    color: '#004225',
+    fontWeight: '600',
+  },
 
-  // BUSINESS CARDS
+  sortDropdownMenu: {
+    position: 'absolute',
+    top: 30,
+    right: 0,
+    backgroundColor: '#fff',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#ddd',
+    paddingVertical: 4,
+    minWidth: 160,
+    elevation: 4,
+    zIndex: 10,
+  },
+
+  sortDropdownItem: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+
+  sortDropdownItemText: {
+    fontSize: 12,
+    color: '#333',
+  },
+
+  marketProductCard: {
+    flex: 1,
+    margin: 6,
+    backgroundColor: '#f9f9f9',
+    borderRadius: 10,
+    overflow: 'hidden',
+    elevation: 2,
+    borderWidth: 1,
+    borderColor: '#eee',
+    width: '48%',
+  },
+
+  marketProductImage: {
+    width: '100%',
+    height: 200,
+    borderTopLeftRadius: 10,
+    borderTopRightRadius: 10,
+    resizeMode: 'cover',
+  },
+
+  marketProductName: {
+    fontSize: 14,
+    fontWeight: 'bold',
+    color: '#000',
+    marginBottom: 2,
+  },
+
+  marketProductBusiness: {
+    fontSize: 11,
+    color: '#555',
+    marginBottom: 4,
+  },
+
+  marketProductPrice: {
+    fontSize: 14,
+    color: '#004225',
+    fontWeight: 'bold',
+    marginBottom: 2,
+  },
+
+  marketProductAddress: {
+    fontSize: 11,
+    color: '#555',
+  },
+
+  marketProductDistance: {
+    fontSize: 11,
+    color: '#004225',
+    marginTop: 2,
+  },
+
   card: {
     flex: 1,
     margin: 6,
@@ -648,7 +982,13 @@ marketProductPrice: {
 
   ratingText: { marginLeft: 4, fontSize: 12, color: '#444' },
 
-  noResult: { alignItems: 'center', marginTop: 50 },
+  noResult: {
+    alignItems: 'center',
+    marginTop: 50,
+  },
 
-  noResultText: { fontSize: 16, color: '#999' },
+  noResultText: {
+    fontSize: 16,
+    color: '#999',
+  },
 });
