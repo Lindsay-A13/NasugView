@@ -6,8 +6,8 @@ import { StatusBar } from 'react-native';
 import BusinessCalendar from '../businessowner/BusinessCalendar';
 import BusinessProfile from '../businessowner/BusinessProfile';
 import InventoryScreen from '../businessowner/InventoryScreen';
-import OrderDetails from '../businessowner/OrderDetails'; // ✅ Added
-import OrdersList from '../businessowner/OrdersList'; // ✅ Added
+import OrderDetails from '../businessowner/OrderDetails';
+import OrdersList from '../businessowner/OrdersList';
 import ProfessionalDashboard from '../businessowner/ProfessionalDashboard';
 
 // Shared Screens
@@ -20,8 +20,9 @@ import Signup from '../signup';
 // User / Consumer Screens
 import BusinessDetails from '../sections/BusinessDetails';
 import EventCalendar from '../sections/EventCalendar';
-import Orders from '../sections/Orders'; // consumer orders
+import Orders from '../sections/Orders';
 import ProductDetails from '../sections/ProductDetails';
+import RecoverAccount from '../sections/RecoverAccount';
 import Review from '../sections/Review';
 import SubmitReview from '../sections/SubmitReview';
 import SubmitReviewNo from '../sections/SubmitReviewNo';
@@ -50,36 +51,36 @@ export type RootStackParamList = {
     category?: string;
   };
 
- Review: {
-  id: number;
-  name?: string;
-  image?: string;
-  address?: string;
-  username?: string;
-  category?: string;
-};
+  Review: {
+    id: number;
+    name?: string;
+    image?: string;
+    address?: string;
+    username?: string;
+    category?: string;
+  };
 
-SubmitReview: {
-  id: number;        // ✅ Added
-  name: string;
-  image: any;
-  address: string;
-  username: string;
-  category?: string;
-  fname: string;
-  lname: string;
-};
+  SubmitReview: {
+    id: number;
+    name: string;
+    image: any;
+    address: string;
+    username: string;
+    category?: string;
+    fname: string;
+    lname: string;
+  };
 
-SubmitReviewNo: {
-  id: number;        // ✅ Added
-  name: string;
-  image: string;
-  address: string;
-  username: string;
-  category?: string;
-  fname: string;
-  lname: string;
-};
+  SubmitReviewNo: {
+    id: number;
+    name: string;
+    image: string;
+    address: string;
+    username: string;
+    category?: string;
+    fname: string;
+    lname: string;
+  };
 
   BusinessProfile: undefined;
 
@@ -99,12 +100,13 @@ SubmitReviewNo: {
   };
 
   InventoryScreen: {
-  username?: string;
-  profileImage?: string;
-  coverImage?: string;
-  product_id?: number; 
-};
+    username?: string;
+    profileImage?: string;
+    coverImage?: string;
+    product_id?: number;
+  };
 
+  RecoverAccount: undefined;
 
   SettingsSection: undefined;
   Orders: undefined; // consumer orders
@@ -114,19 +116,36 @@ SubmitReviewNo: {
   OrderDetails: { reference_code: string };
 };
 
-
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export default function StackNavigator() {
   return (
     <>
-      <StatusBar translucent backgroundColor="transparent" barStyle="dark-content" />
-      <Stack.Navigator initialRouteName="Login" screenOptions={{ headerShown: false }}>
-
+      <StatusBar
+        translucent
+        backgroundColor="transparent"
+        barStyle="dark-content"
+      />
+      <Stack.Navigator
+        initialRouteName="Login"
+        screenOptions={{ headerShown: false }}
+      >
         {/* Auth */}
         <Stack.Screen name="Login" component={Login} />
         <Stack.Screen name="Signup" component={Signup} />
         <Stack.Screen name="MyCart" component={MyCart} />
+
+        <Stack.Screen
+          name="RecoverAccount"
+          component={RecoverAccount}
+          options={{
+            headerShown: true,
+            title: 'Recover Account',
+            headerStyle: { backgroundColor: '#2e7d32' },
+            headerTintColor: '#fff',
+            headerTitleStyle: { fontWeight: 'bold' },
+          }}
+        />
 
         {/* Tabs */}
         <Stack.Screen name="Tabs" component={Tabs} />
@@ -228,7 +247,7 @@ export default function StackNavigator() {
           }}
         />
 
-        {/* ✅ Business Owner Orders */}
+        {/* Business Owner Orders */}
         <Stack.Screen
           name="OrdersList"
           component={OrdersList}
@@ -252,7 +271,7 @@ export default function StackNavigator() {
           }}
         />
 
-        {/* ✅ Settings Section */}
+        {/* Settings Section */}
         <Stack.Screen
           name="SettingsSection"
           component={SettingsSection}

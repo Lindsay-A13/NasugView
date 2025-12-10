@@ -128,9 +128,28 @@ export default function Login({ navigation }: Props) {
           {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.loginButtonText}>Log In</Text>}
         </TouchableOpacity>
 
-        <TouchableOpacity onPress={() => navigation.navigate('Signup')}>
-          <Text style={{ marginTop: 15, color: '#008000' }}>Don't have an account? Sign up</Text>
-        </TouchableOpacity>
+       <TouchableOpacity onPress={() => navigation.navigate('Signup')}>
+  <Text style={{ marginTop: 15, color: '#008000', textDecorationLine: 'underline',
+ }}>
+    Don't have an account? Sign up
+  </Text>
+</TouchableOpacity>
+
+{/* 🔧 CLICKABLE RESTORE ACCOUNT LINK */}
+<TouchableOpacity onPress={() => navigation.navigate('RecoverAccount')}>
+  <Text
+    style={{
+      marginTop: 8,
+      color: '#008000',
+      textDecorationLine: 'underline',
+      fontSize: 14,
+    }}
+  >
+    Lost your account
+  </Text>
+</TouchableOpacity>
+
+
       </View>
 
       {/* Modal for errors */}
