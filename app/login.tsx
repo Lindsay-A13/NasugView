@@ -135,8 +135,7 @@ export default function Login({ navigation }: Props) {
   </Text>
 </TouchableOpacity>
 
-{/* 🔧 CLICKABLE RESTORE ACCOUNT LINK */}
-<TouchableOpacity onPress={() => navigation.navigate('RecoverAccount')}>
+{/* <TouchableOpacity onPress={() => navigation.navigate('RecoverAccount')}>
   <Text
     style={{
       marginTop: 8,
@@ -147,7 +146,7 @@ export default function Login({ navigation }: Props) {
   >
     Lost your account
   </Text>
-</TouchableOpacity>
+</TouchableOpacity> */}
 
 
       </View>
